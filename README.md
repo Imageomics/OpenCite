@@ -46,6 +46,10 @@ version, license, authors, grants, and DOI/references when available.
 4. Validate metadata before export.
 5. Download generated metadata files (or ZIP export).
 
+The generated `CITATION.cff` starts with a comment showing the OpenCite version,
+and the same version appears in the app footer. `.zenodo.json` is unchanged
+because JSON does not support comments.
+
 Most users should use the deployed application. Local setup is primarily for
 contributors and development/testing workflows.
 

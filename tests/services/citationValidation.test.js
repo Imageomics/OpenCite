@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { validateCitationCffText } from '../../src/services/citationValidation.js';
 import { toCitationCff } from '../../src/services/citation.js';
+import { APP_VERSION } from '../../src/appVersion.js';
 
 test('validateCitationCffText accepts valid citation metadata', () => {
   const result = validateCitationCffText(`cff-version: 1.2.0
@@ -101,6 +102,13 @@ test('toCitationCff emits a commit URL for the release commit hash', () => {
   assert.match(output, /description: "The GitHub URL of the commit tagged with 1\.0\.0\."/);
   assert.match(output, new RegExp(`value: "https://github.com/Imageomics/OpenCite/commit/${hash}" # Update on release`));
   assert.doesNotMatch(output, /\/tree\//);
+});
+
+test('toCitationCff starts with a comment containing the OpenCite app version', () => {
+  const output = toCitationCff(releaseMetadata);
+
+  assert.equal(output.split('\n')[0], `# Generated with OpenCite version ${APP_VERSION}`);
+  assert.equal(validateCitationCffText(output).isValid, true);
 });
 
 test('toCitationCff uses the exact release tag while preserving the metadata version', () => {
