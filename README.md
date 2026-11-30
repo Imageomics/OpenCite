@@ -129,7 +129,7 @@ GitHub contributor counts measure commit activity, not authorship, so OpenCite
 treats everyone it finds as a *candidate* and lets you decide:
 
 - Authors listed in `CITATION.cff`, `.zenodo.json` or package metadata are
-  always kept, in their original order.
+  kept in their original order when no date range is set.
 - By default the top 5 contributors by commit count (and anyone named in a
   `Co-authored-by` trailer within the selected date range) are added to the
   author list. Change this with
@@ -142,11 +142,14 @@ treats everyone it finds as a *candidate* and lets you decide:
 - For repositories that inherited history from another project, set **Ignore
   contributions before** to a date. To stop at a point in time, such as a
   release, also set **Ignore contributions after**; use both for a range.
-  Contributors with no commits in that range are not credited automatically and
-  are flagged in the candidate panel. GitHub's contributor counts are all-time,
-  so the range is checked against the scanned commit window and may miss
-  contributors beyond it; fork metadata is not used because it cannot reliably
-  show where independent development began.
+  Only contributors with commits in the selected range appear in the candidate
+  panel. Repository metadata authors are included only if they match a person
+  found in that range, retaining their original order and details. GitHub's
+  contributor counts are all-time, so the range is checked against the scanned
+  commit window and may miss eligible authors beyond it or authors whose names
+  cannot be matched. Review warnings and add missing authors manually. Fork
+  metadata is not used because it cannot reliably show where independent
+  development began.
 - GitHub profiles without a usable display name, or whose display name is just
   the login, are skipped instead of using the account handle as a citation
   author. Profile enrichment is limited to 25 candidates without a token (70 with

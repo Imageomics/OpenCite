@@ -31,7 +31,8 @@ export function ContributorImportOptions({ limit, since, until, onLimitChange, o
       </label>
       <p className="import-note">
         Everyone found is listed as a candidate you can add or remove. Set a date when a repository inherited
-        history from another project, or to stop at a release date; contributors with no commits in that range are not credited automatically.
+        history from another project, or to stop at a release date. With dates set, repository metadata authors
+        are included only if matched to the scanned commits in that range; review and add any missing authors manually.
       </p>
     </fieldset>
   );
@@ -52,7 +53,7 @@ export function AuthorCandidates({ candidates, authors, since, until, onToggle }
         <p className="section-lede">
           {selectedCount} of {candidates.length} selected. Commit counts show activity, not authorship; check
           only the people who should be credited.
-          {since || until ? ` Contributors with no commits ${formatWindow(since, until)} are flagged.` : ''}
+          {since || until ? ` Only contributors with commits ${formatWindow(since, until)} are listed.` : ''}
         </p>
       </header>
       <ul className="candidate-list">

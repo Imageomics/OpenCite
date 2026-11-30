@@ -1829,6 +1829,116 @@ test('mergeMetadata preserves primary author order before selected contributors'
   ]);
 });
 
+test('bounded metadata matching retains author details without matching ambiguous initials', () => {
+  const warnings = [];
+  const metadata = mergeMetadata({
+    citation: {
+      authors: [
+        { givenNames: 'J.', familyNames: 'Doe', orcid: '0000-0002-1825-0097' },
+        { givenNames: 'Jane', familyNames: 'Doe' },
+      ],
+    },
+    boundedAuthorCandidates: [
+      { givenNames: 'Jane', familyNames: 'Doe', id: 'jane' },
+      { givenNames: 'John', familyNames: 'Doe', id: 'john' },
+    ],
+    contributorLookupAuthors: [],
+    warnings,
+  });
+
+  assert.deepEqual(metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), ['Jane Doe']);
+  assert.equal(metadata.authors[0].orcid, '');
+  assert.equal(warnings.some((warning) => warning.code === 'metadata-authors-outside-scan'), true);
+});
+
+test('importGithubMetadata bounds creators from repository files as well as contributor candidates', async () => {
+  const originalFetch = globalThis.fetch;
+  const citation = `cff-version: 1.2.0
+title: "Example"
+version: "1.0.0"
+date-released: "2025-01-02"
+authors:
+  - family-names: "Example"
+    given-names: "Alice"
+    orcid: "https://orcid.org/0000-0002-1825-0097"
+  - family-names: "Person"
+    given-names: "Old"
+`;
+  const files = {
+    'CITATION.cff': citation,
+    '.zenodo.json': JSON.stringify({
+      title: 'Example',
+      version: '1.0.0',
+      publication_date: '2025-01-02',
+      creators: [{ name: 'Outside, Zenodo' }],
+    }),
+    'package.json': JSON.stringify({ author: 'Outside Package' }),
+  };
+  const fallbackFetch = createImporterFetch({
+    filteredCommits: [
+      {
+        commit: {
+          author: { name: 'Alice Example', date: '2020-06-01T00:00:00Z' },
+          committer: { date: '2020-06-01T00:00:00Z' },
+          message: 'Feature',
+        },
+        author: { login: 'alice', type: 'User' },
+      },
+      {
+        commit: {
+          author: { name: 'Old Person', date: '2019-01-01T00:00:00Z' },
+          committer: { date: '2019-01-01T00:00:00Z' },
+        },
+        author: { login: 'old', type: 'User' },
+      },
+    ],
+    contributors: [{ login: 'alice', type: 'User', contributions: 20 }],
+  });
+  globalThis.fetch = async (url) => {
+    const value = String(url);
+    if (value.endsWith('/branches/main')) return jsonResponse({ name: 'main' });
+    if (value.includes('/git/trees/main?')) {
+      return jsonResponse({ tree: Object.keys(files).map((path) => ({ path })) });
+    }
+    const fileMatch = value.match(/\/contents\/([^?]+)\?ref=main$/);
+    if (fileMatch) {
+      const content = files[decodeURIComponent(fileMatch[1])];
+      return jsonResponse({ encoding: 'base64', content: Buffer.from(content).toString('base64') });
+    }
+    return fallbackFetch(url);
+  };
+
+  try {
+    const result = await importGithubMetadata('https://github.com/test-owner/test-repo', {
+      contributorSince: '2020-01-01',
+      contributorUntil: '2020-12-31',
+      lookupExternalDoi: false,
+    });
+
+    assert.deepEqual(result.errors, []);
+    assert.deepEqual(result.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), ['Alice Example']);
+    assert.equal(result.metadata.authors[0].orcid, 'https://orcid.org/0000-0002-1825-0097');
+    assert.deepEqual(result.authorCandidates.map((author) => `${author.givenNames} ${author.familyNames}`), ['Alice Example']);
+    assert.equal(result.warnings.some((warning) => warning.code === 'metadata-authors-outside-scan'), true);
+
+    const withoutBounds = await importGithubMetadata('https://github.com/test-owner/test-repo', { lookupExternalDoi: false });
+    assert.deepEqual(withoutBounds.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
+      'Alice Example', 'Old Person', 'Zenodo Outside', 'Outside Package',
+    ]);
+    assert.equal(withoutBounds.warnings.some((warning) => warning.code === 'metadata-authors-outside-scan'), false);
+
+    const emptyWindow = await importGithubMetadata('https://github.com/test-owner/test-repo', {
+      contributorSince: '2030-01-01',
+      lookupExternalDoi: false,
+    });
+    assert.deepEqual(emptyWindow.metadata.authors, []);
+    assert.equal(emptyWindow.warnings.some((warning) => warning.code === 'missing-authors'), true);
+    assert.equal(emptyWindow.warnings.some((warning) => warning.code === 'metadata-authors-outside-scan'), true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('importGithubMetadata keeps authors empty when the automatic credit limit is zero', async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = createImporterFetch({

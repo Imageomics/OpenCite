@@ -13,6 +13,7 @@ import {
   dedupeAuthors,
   enrichAuthorsWithContributorData,
 } from './githubImporterAuthors.js';
+import { findMatchingAuthorIndex } from './githubImporterAuthorCandidates.js';
 
 function addWarning(warnings, source, code, message) {
   warnings.push({ kind: 'warning', source, code, message });
@@ -47,6 +48,8 @@ export function mergeMetadata({
   contributors,
   contributorLookupAuthors,
   supplementalCitationAuthors = [],
+  boundedAuthorCandidates = null,
+  warnings,
 }) {
   const primaryAuthors = [
     ...normalizeAuthors(Array.isArray(citation?.authors) ? citation.authors : []),
@@ -54,8 +57,18 @@ export function mergeMetadata({
     ...normalizeAuthors(Array.isArray(packageMeta?.authors) ? packageMeta.authors : []),
     ...normalizeAuthors(Array.isArray(supplementalCitationAuthors) ? supplementalCitationAuthors : []),
   ];
+  const matchingPool = boundedAuthorCandidates ? [...boundedAuthorCandidates, ...primaryAuthors] : [];
+  const eligiblePrimaryAuthors = boundedAuthorCandidates
+    ? primaryAuthors.filter((author) => boundedAuthorCandidates.some(
+      (candidate) => findMatchingAuthorIndex([author], candidate, matchingPool) !== -1,
+    ))
+    : primaryAuthors;
+  if (warnings && eligiblePrimaryAuthors.length < primaryAuthors.length) {
+    addWarning(warnings, 'authors', 'metadata-authors-outside-scan',
+      `Excluded ${primaryAuthors.length - eligiblePrimaryAuthors.length} repository metadata author entr${primaryAuthors.length - eligiblePrimaryAuthors.length === 1 ? 'y' : 'ies'} not matched to commits in the selected date range. The bounded scan may miss eligible authors; review and add them manually if needed.`);
+  }
   const authors = [
-    ...primaryAuthors,
+    ...eligiblePrimaryAuthors,
     ...normalizeAuthors(Array.isArray(contributors) ? contributors : []),
   ];
   const keywords = normalizeKeywords(firstNonEmpty(citation?.keywords, zenodo?.keywords, packageMeta?.keywords, repo?.topics));

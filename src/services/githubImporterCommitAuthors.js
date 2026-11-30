@@ -39,6 +39,8 @@ export async function scanCommitHistory({
   const loginCounts = new Map();
   const coAuthorNames = new Set();
   const maxPages = authToken ? AUTHENTICATED_PAGE_LIMIT : UNAUTHENTICATED_PAGE_LIMIT;
+  const sinceTime = since ? Date.parse(since) : null;
+  const untilTime = until ? Date.parse(until) : null;
   // Initial commits come from an unfiltered request, so a date range needs its own first page.
   let commits = (since || until) ? null : (Array.isArray(initialCommits) ? initialCommits : []);
   let page = 1;
@@ -62,9 +64,21 @@ export async function scanCommitHistory({
 
   while (true) {
     for (const commit of commits) {
+      const authorDate = cleanString(commit?.commit?.author?.date ?? '');
+      const date = cleanString(commit?.commit?.committer?.date ?? '') || authorDate;
+      if (since || until) {
+        const commitTime = Date.parse(date);
+        if (
+          !Number.isFinite(commitTime)
+          || (sinceTime !== null && commitTime < sinceTime)
+          || (untilTime !== null && commitTime > untilTime)
+        ) {
+          continue;
+        }
+      }
+
       const name = cleanString(commit?.commit?.author?.name ?? '');
       const login = cleanString(commit?.author?.login ?? '');
-      const date = cleanString(commit?.commit?.author?.date ?? '');
       for (const coAuthorName of extractCoAuthorNamesFromCommitMessage(commit?.commit?.message ?? '')) {
         coAuthorNames.add(coAuthorName);
       }

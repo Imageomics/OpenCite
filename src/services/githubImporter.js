@@ -750,10 +750,13 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     authorCandidates.filter((candidate) => candidate.autoSelected).map((candidate) => normalizeAuthor(candidate)),
   );
   const contributors = dedupeAuthors(autoCreditedAuthors);
-  const contributorLookupAuthors = dedupeAuthors([
-    ...contributorResult.lookupAuthors.filter(Boolean),
-    ...normalizeAuthors(commitHistory.coAuthorNames.map((name) => normalizeAuthor({ name }))),
-  ]);
+  const hasContributorWindow = Boolean(contributorSince || contributorUntil);
+  const contributorLookupAuthors = hasContributorWindow
+    ? dedupeAuthors(normalizeAuthors(authorCandidates))
+    : dedupeAuthors([
+      ...contributorResult.lookupAuthors.filter(Boolean),
+      ...normalizeAuthors(commitHistory.coAuthorNames.map((name) => normalizeAuthor({ name }))),
+    ]);
 
   if (!hasPrimaryAuthors && contributors.length > 0) {
     addWarning(
@@ -767,10 +770,6 @@ export async function importGithubMetadata(repoUrl, options = {}) {
 
   addRateLimitHintIfNeeded(warnings, authToken);
 
-  if (!firstNonEmpty(citation?.authors, zenodo?.authors, packageMeta?.authors, contributors).length) {
-    addWarning(warnings, 'authors', 'missing-authors', 'No author names found in repository metadata.', { owner, repo });
-  }
-
   const metadata = mergeMetadata({
     repo: repoData,
     release: releaseData,
@@ -782,7 +781,13 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     contributors,
     contributorLookupAuthors,
     supplementalCitationAuthors,
+    boundedAuthorCandidates: hasContributorWindow ? authorCandidates : null,
+    warnings,
   });
+
+  if (metadata.authors.length === 0) {
+    addWarning(warnings, 'authors', 'missing-authors', 'No eligible author names found in repository metadata or scanned commit history.', { owner, repo });
+  }
 
   if (!metadata.repositoryCode) {
     metadata.repositoryCode = normalizeRepoUrl(repoData.html_url ?? `https://github.com/${owner}/${repo}`);

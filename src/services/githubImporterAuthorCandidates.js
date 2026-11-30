@@ -231,18 +231,19 @@ export function buildAuthorCandidates({
   let credited = 0;
   for (const { author, login, contributions } of contributorCandidates) {
     const hasWindow = Boolean(since || until);
-    const recentCommits = hasWindow ? (loginCounts.get(login.toLowerCase()) ?? 0) : null;
-    const withinWindow = !hasWindow || recentCommits > 0;
-    const autoSelected = withinWindow && credited < autoCreditLimit;
+    const recentCommits = hasWindow ? (loginCounts.get(String(login ?? '').toLowerCase()) ?? 0) : null;
+    if (hasWindow && recentCommits === 0) {
+      continue;
+    }
+
+    const autoSelected = credited < autoCreditLimit;
     if (autoSelected) {
       credited += 1;
     }
 
     const parts = [`GitHub contributor @${login}`, plural(contributions, 'commit')];
     if (hasWindow) {
-      parts.push(recentCommits > 0
-        ? `${recentCommits} ${windowLabel}`
-        : `none found ${windowLabel} (may be outside the relevant history)`);
+      parts.push(`${recentCommits} ${windowLabel}`);
     }
 
     records.push({ author, source: 'github-contributor', reason: parts.join(' · '), autoSelected, login, contributions, recentCommits });

@@ -199,7 +199,7 @@ function resolveContributorDate(value, endOfDay = false) {
   }
 
   const isPlainDate = /^\d{4}-\d{2}-\d{2}$/.test(text);
-  const date = isPlainDate ? new Date(`${text}T${endOfDay ? '23:59:59' : '00:00:00'}Z`) : new Date(text);
+  const date = isPlainDate ? new Date(`${text}T${endOfDay ? '23:59:59.999' : '00:00:00'}Z`) : new Date(text);
   if (Number.isNaN(date.getTime())) {
     return '';
   }
