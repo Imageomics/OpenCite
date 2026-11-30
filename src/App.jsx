@@ -6,7 +6,7 @@ import { getDefaultReleaseTag } from './metadata/releaseTag.js';
 import { updateMetadataField } from './metadata/updateMetadataField.js';
 import { importGithubMetadata } from './services/githubImporter.js';
 import { pickPreferredOrcidCandidate, searchOrcidCandidates } from './services/orcidSearch.js';
-import { APP_VERSION } from './appVersion.js';
+import { APP_VERSION } from './services/appVersion.js';
 import { toCitationCff } from './services/citation.js';
 import { validateCitationCffText } from './services/citationValidation.js';
 import { toZenodoJson } from './services/zenodo.js';

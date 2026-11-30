@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { validateCitationCffText } from '../../src/services/citationValidation.js';
 import { toCitationCff } from '../../src/services/citation.js';
-import { APP_VERSION } from '../../src/appVersion.js';
+import { APP_VERSION } from '../../src/services/appVersion.js';
 
 test('validateCitationCffText accepts valid citation metadata', () => {
   const result = validateCitationCffText(`cff-version: 1.2.0
@@ -107,7 +107,7 @@ test('toCitationCff emits a commit URL for the release commit hash', () => {
 test('toCitationCff starts with a comment containing the OpenCite app version', () => {
   const output = toCitationCff(releaseMetadata);
 
-  assert.equal(output.split('\n')[0], `# Generated with OpenCite version ${APP_VERSION}`);
+  assert.equal(output.split('\n')[0], `# Generated with OpenCite (https://imageomics.github.io/OpenCite/) version ${APP_VERSION}`);
   assert.equal(validateCitationCffText(output).isValid, true);
 });
 
