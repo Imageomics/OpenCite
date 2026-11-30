@@ -960,6 +960,7 @@ export default function App() {
     if (orcidLookupRef.current.enabled) {
       orcidLookupRef.current.setEnabled(false);
       orcidLookupRef.current.setEnabled(true);
+      setAffiliationLookupStatus({});
     }
     setForm((current) => ({ ...current, authors: merged.authors }));
     setOrcidSuggestions(remapAuthorSuggestions(suggestions, merged.keptIndexes));
@@ -987,6 +988,7 @@ export default function App() {
     if (merged.mergedCount && orcidLookupRef.current.enabled) {
       orcidLookupRef.current.setEnabled(false);
       orcidLookupRef.current.setEnabled(true);
+      setAffiliationLookupStatus({});
     }
     setForm((current) => ({ ...current, authors: merged.authors }));
     setOrcidSuggestions(merged.mergedCount
