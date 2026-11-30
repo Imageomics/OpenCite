@@ -42,7 +42,7 @@ test('fallback author order follows contributor rank when names include initials
   assert.deepEqual(candidates.map((candidate) => candidate.autoSelected), [true, true]);
 });
 
-test('a cutoff skips contributors with no commits in the window and explains why', () => {
+test('a cutoff excludes contributors with no commits in the selected window', () => {
   const candidates = buildAuthorCandidates({
     contributorCandidates: [contributor('Old Maintainer', 'old', 900), contributor('New Author', 'new', 12)],
     loginCounts: new Map([['new', 7]]),
@@ -51,9 +51,8 @@ test('a cutoff skips contributors with no commits in the window and explains why
     normalizeAuthor,
   });
 
-  const [old, recent] = candidates;
-  assert.equal(old.autoSelected, false);
-  assert.match(old.reason, /none found since 2025-01-01/);
+  assert.deepEqual(candidates.map(fullName), ['New Author']);
+  const [recent] = candidates;
   assert.equal(recent.autoSelected, true);
   assert.match(recent.reason, /7 since 2025-01-01/);
 });
@@ -265,28 +264,27 @@ test('abbreviated co-author names merge only when one full-name match exists', (
   );
 });
 
-test('an end date alone or with a start date flags contributors outside the range', () => {
+test('date bounds exclude contributors with no activity inside the range', () => {
   const candidates = buildAuthorCandidates({
     contributorCandidates: [contributor('Early Author', 'early', 40), contributor('Late Author', 'late', 9)],
     loginCounts: new Map([['early', 3]]),
     since: '2020-01-01T00:00:00Z',
-    until: '2021-12-31T23:59:59Z',
+    until: '2021-12-31T23:59:59.999Z',
     autoCreditLimit: 5,
     normalizeAuthor,
   });
 
+  assert.deepEqual(candidates.map(fullName), ['Early Author']);
   assert.equal(candidates[0].autoSelected, true);
   assert.match(candidates[0].reason, /3 between 2020-01-01 and 2021-12-31/);
-  assert.equal(candidates[1].autoSelected, false);
-  assert.match(candidates[1].reason, /none found between 2020-01-01 and 2021-12-31/);
 
   const untilOnly = buildAuthorCandidates({
     contributorCandidates: [contributor('Late Author', 'late', 9)],
-    until: '2021-12-31T23:59:59Z',
+    until: '2021-12-31T23:59:59.999Z',
     autoCreditLimit: 5,
     normalizeAuthor,
   });
-  assert.match(untilOnly[0].reason, /none found until 2021-12-31/);
+  assert.deepEqual(untilOnly, []);
 });
 
 test('commit scans send the until filter and an end date is inclusive of that day', async () => {
@@ -297,6 +295,6 @@ test('commit scans send the until filter and an end date is inclusive of that da
     fetchOptionalJson: async (url) => { urls.push(url); return []; },
   });
 
-  assert.deepEqual(urls, ['https://api.github.com/repos/o/r/commits?per_page=100&sha=main&until=2021-12-31T23%3A59%3A59Z']);
+  assert.deepEqual(urls, ['https://api.github.com/repos/o/r/commits?per_page=100&sha=main&until=2021-12-31T23%3A59%3A59.999Z']);
   assert.equal(resolveContributorUntil('not a date'), '');
 });

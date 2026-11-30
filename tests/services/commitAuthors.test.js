@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fetchCommitAuthors } from '../../src/services/githubImporterCommitAuthors.js';
+import { fetchCommitAuthors, scanCommitHistory } from '../../src/services/githubImporterCommitAuthors.js';
 import { cleanString, normalizeAuthor, normalizeAuthors } from '../../src/services/githubImporterUtils.js';
 
 function commit(name, login = '') {
@@ -67,4 +67,53 @@ test('commit history excludes automated identities but accepts hyphenated full n
     'Mary Jane Watson',
     'Dana Example',
   ]);
+});
+
+test('date bounds exclude out-of-range commits, contributor activity, and co-author trailers', async () => {
+  const result = await scanCommitHistory({
+    owner: 'test-owner',
+    repo: 'test-repo',
+    since: '2025-01-01T00:00:00Z',
+    until: '2025-12-31T23:59:59.999Z',
+    warnings: [],
+    cleanString,
+    addWarning: () => {},
+    fetchOptionalJson: async () => [
+      {
+        commit: {
+          author: { name: 'Before Author', date: '2025-01-01T12:00:00Z' },
+          committer: { date: '2024-12-31T23:59:59Z' },
+          message: 'Before\n\nCo-authored-by: Before Partner <before@example.com>',
+        },
+        author: { login: 'before', type: 'User' },
+      },
+      {
+        commit: {
+          author: { name: 'Inside Author', date: '2026-01-01T00:00:00Z' },
+          committer: { date: '2025-12-31T23:59:59Z' },
+          message: 'Inside\n\nCo-authored-by: Inside Partner <inside@example.com>',
+        },
+        author: { login: 'inside', type: 'User' },
+      },
+      {
+        commit: {
+          author: { name: 'Boundary Author', date: '2025-12-31T23:59:59.500Z' },
+          committer: { date: '2025-12-31T23:59:59.500Z' },
+        },
+        author: { login: 'boundary', type: 'User' },
+      },
+      {
+        commit: {
+          author: { name: 'After Author', date: '2025-12-31T12:00:00Z' },
+          committer: { date: '2026-01-01T00:00:00Z' },
+          message: 'After\n\nCo-authored-by: After Partner <after@example.com>',
+        },
+        author: { login: 'after', type: 'User' },
+      },
+    ],
+  });
+
+  assert.deepEqual(result.names.map(({ name }) => name), ['Inside Author', 'Boundary Author']);
+  assert.deepEqual([...result.loginCounts], [['inside', 1], ['boundary', 1]]);
+  assert.deepEqual(result.coAuthorNames, ['Inside Partner']);
 });

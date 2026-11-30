@@ -76,8 +76,8 @@ export async function exampleWithRepositoryFileInspection() {
 /**
  * Example: Custom contributor fallback limit and history cutoff
  * Bounds the number of contributors credited automatically (0-50, default 5) and ignores
- * contributors with no commits in the given date range (`contributorSince` / `contributorUntil`). Everyone else is still returned in
- * `authorCandidates` with the reason they were surfaced.
+ * contributors with no commits in the given date range (`contributorSince` / `contributorUntil`).
+ * Only contributors with activity in the range are returned in `authorCandidates`.
  */
 export async function exampleCustomContributorLimit() {
   try {
