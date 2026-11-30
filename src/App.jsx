@@ -5,7 +5,6 @@ import { normalizeMetadata } from './metadata/normalizeMetadata.js';
 import { getDefaultReleaseTag } from './metadata/releaseTag.js';
 import { updateMetadataField } from './metadata/updateMetadataField.js';
 import { importGithubMetadata } from './services/githubImporter.js';
-import { importReviewHeadline } from './services/importReviewHeadline.js';
 import {
   removeAuthorTouchedFields,
   swapAuthorTouchedFields,
@@ -201,74 +200,62 @@ function comparisonStatusClass(value) {
   return `comparison-status comparison-status-${status}`;
 }
 
-function summarizeComparisonIssue(item) {
-  if (!item) {
-    return '';
-  }
+const COMPARISON_FIELD_LABELS = {
+  orcid: 'ORCID',
+  doi: 'DOI',
+  'repository-code': 'Repository URL',
+};
 
-  const fieldLabel = String(item.field ?? '').replace(/_/g, ' ');
-  if (item.status === 'different') {
-    if (item.field === 'authors') {
-      return 'Authors differ from contributors sourced from GitHub';
-    }
-    if (item.field === 'keywords') {
-      return 'Keywords differ from repository topics sourced from GitHub';
-    }
-    if (item.field === 'abstract') {
-      return 'Abstract differs from the repository description sourced from GitHub';
-    }
-    return `${fieldLabel} is outdated`;
+function formatComparisonFieldLabel(field) {
+  const raw = String(field ?? '');
+  if (COMPARISON_FIELD_LABELS[raw]) {
+    return COMPARISON_FIELD_LABELS[raw];
   }
-
-  if (item.status === 'missing') {
-    return `${fieldLabel} is missing`;
-  }
-
-  if (item.status === 'cannot determine') {
-    return `${fieldLabel} cannot be determined from GitHub metadata`;
-  }
-
-  return '';
+  const text = raw.replace(/[_-]/g, ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function buildImportReviewSummary(importStatus) {
-  const warnings = [];
-  const recommendations = [];
+  // Counts are taken per displayed card and broken down by source (metadata file checks, other
+  // health checks, field comparisons), so every number in the summary links to exactly the items
+  // it counts.
+  const breakdown = {
+    pass: { files: 0, health: 0, comparison: 0 },
+    warning: { files: 0, health: 0, comparison: 0 },
+    error: { files: 0, health: 0, comparison: 0 },
+  };
 
-  const healthIssues = (importStatus.healthScan || []).filter((check) => check.status === 'warning' || check.status === 'error');
-  for (const issue of healthIssues) {
-    const text = String(issue.description || '').trim();
-    if (text) {
-      warnings.push(text);
-    }
-
-    const recommendation = String(issue.recommendation || '').trim();
-    if (recommendation) {
-      recommendations.push(recommendation);
-    }
-  }
-
-  const comparisonIssues = (importStatus.comparisons || []).filter((item) => item.status !== 'identical');
-  for (const issue of comparisonIssues) {
-    const text = summarizeComparisonIssue(issue);
-    if (text) {
-      warnings.push(text);
-    }
-
-    const recommendation = String(issue.recommendation || '').trim();
-    if (recommendation) {
-      recommendations.push(recommendation);
+  for (const check of importStatus.healthScan || []) {
+    const status = String(check?.status ?? '').toLowerCase();
+    if (breakdown[status]) {
+      breakdown[status][isMetadataFileCheck(check) ? 'files' : 'health'] += 1;
     }
   }
 
-  const uniqueWarnings = [...new Set(warnings)].filter(Boolean);
-  const uniqueRecommendations = [...new Set(recommendations)].filter(Boolean);
+  for (const comparison of importStatus.comparisons || []) {
+    breakdown[comparison.status === 'identical' ? 'pass' : 'warning'].comparison += 1;
+  }
+
+  const total = (counts) => counts.files + counts.health + counts.comparison;
   return {
-    warningCount: uniqueWarnings.length,
-    warnings: uniqueWarnings,
-    recommendations: uniqueRecommendations,
+    passCount: total(breakdown.pass),
+    warningCount: total(breakdown.warning),
+    errorCount: total(breakdown.error),
+    breakdown,
   };
 }
+
+function stripLeadingFileName(message, file) {
+  // Review messages repeat the file name ("CITATION.cff exists ..."); the line already shows it.
+  const text = String(message ?? '');
+  const prefix = file ? `${file} ` : '';
+  return prefix && text.startsWith(prefix) ? text.slice(prefix.length) : text;
+}
+
+const COMPARISON_FILE_GROUPS = [
+  { file: 'CITATION.cff', label: 'Citation File', id: 'comparison-citation-file' },
+  { file: '.zenodo.json', label: 'Zenodo JSON', id: 'comparison-zenodo-json' },
+];
 
 function isMetadataFileCheck(check) {
   return /CITATION\.cff|\.zenodo\.json/.test(String(check?.title ?? ''));
@@ -463,16 +450,6 @@ export default function App() {
     () => formatWarningList(importStatus.warnings),
     [importStatus.warnings],
   );
-  const healthScanSummary = useMemo(() => {
-    const counts = { pass: 0, warning: 0, error: 0 };
-    for (const check of importStatus.healthScan) {
-      const status = String(check?.status ?? '').toLowerCase();
-      if (status === 'pass' || status === 'warning' || status === 'error') {
-        counts[status] += 1;
-      }
-    }
-    return counts;
-  }, [importStatus.healthScan]);
   const healthPassChecks = useMemo(
     () => importStatus.healthScan.filter((check) => !isMetadataFileCheck(check) && String(check?.status ?? '').toLowerCase() === 'pass'),
     [importStatus.healthScan],
@@ -493,15 +470,67 @@ export default function App() {
     () => buildImportReviewSummary(importStatus),
     [importStatus],
   );
-  const metadataReviewRecommendations = useMemo(
-    () => [...new Set([
-      ...importReviewSummary.recommendations,
-      ...(Array.isArray(importStatus.review?.recommendations?.actions)
-        ? importStatus.review.recommendations.actions
-        : []),
-    ])],
-    [importReviewSummary.recommendations, importStatus.review],
+  const fileStateFindings = useMemo(
+    () => (Array.isArray(importStatus.review?.findings)
+      ? importStatus.review.findings.filter((finding) => finding.category === 'file-state' || finding.category === 'schema')
+      : []),
+    [importStatus.review],
   );
+  // Heading suffix for "File and schema validation": problems first, otherwise the all-clear message.
+  const fileValidationStatus = useMemo(() => {
+    const countByStatus = (status) => fileStateFindings.filter((finding) => finding.status === status).length;
+    const missing = countByStatus('missing');
+    const invalid = countByStatus('invalid');
+    const problems = [];
+    if (missing > 0) {
+      problems.push(missing === 1 ? 'Missing File' : 'Missing Files');
+    }
+    if (invalid > 0) {
+      problems.push(invalid === 1 ? 'Invalid File' : 'Invalid Files');
+    }
+    if (problems.length > 0) {
+      return problems.join('; ');
+    }
+    return importStatus.review?.recommendations?.canKeepCurrentFiles
+      ? 'Metadata is already consistent with repository state.'
+      : '';
+  }, [fileStateFindings, importStatus.review]);
+  const comparisonSections = useMemo(() => {
+    const comparisons = importStatus.comparisons || [];
+    const knownFiles = new Set(COMPARISON_FILE_GROUPS.map((group) => group.file));
+    const fileGroups = [
+      ...COMPARISON_FILE_GROUPS,
+      { file: 'other', label: 'Other', id: 'comparison-other' },
+    ];
+    const belongsTo = (item, group) => (group.file === 'other' ? !knownFiles.has(item.file) : item.file === group.file);
+
+    return [
+      { key: 'review', id: 'comparison-review-section', title: 'Needs review', matches: (item) => item.status !== 'identical' },
+      { key: 'identical', id: 'comparison-identical-section', title: 'Identical', matches: (item) => item.status === 'identical' },
+    ].map((section) => {
+      const sectionItems = comparisons.filter(section.matches);
+      const groups = fileGroups
+        .map((group) => ({
+          ...group,
+          id: `${group.id}-${section.key}`,
+          items: sectionItems.filter((item) => belongsTo(item, group)),
+        }))
+        .filter((group) => group.items.length > 0);
+      return { ...section, count: sectionItems.length, groups };
+    }).filter((section) => section.count > 0);
+  }, [importStatus.comparisons]);
+  // Per-file jump target: the file's "Needs review" group if it has differences, otherwise its "Identical" group.
+  const comparisonFileTargets = useMemo(() => {
+    const targets = {};
+    for (const section of comparisonSections) {
+      for (const group of section.groups) {
+        if (!targets[group.file]) {
+          targets[group.file] = group.id;
+        }
+      }
+    }
+    return targets;
+  }, [comparisonSections]);
 
   const citationPreview = useMemo(() => toCitationCff(normalizedMetadata), [normalizedMetadata]);
   const zenodoPreview = useMemo(() => toZenodoJson(normalizedMetadata), [normalizedMetadata]);
@@ -561,6 +590,51 @@ export default function App() {
 
   function clearExportNotice() {
     setExportNotice({ kind: '', message: '', details: [] });
+  }
+
+  function jumpToSection(sectionId) {
+    if (typeof document === 'undefined') {
+      return;
+    }
+    const target = document.getElementById(sectionId);
+    if (!target) {
+      return;
+    }
+    const collapsed = target.closest('details');
+    if (collapsed) {
+      collapsed.open = true;
+    }
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function renderJumpLabel(label, sectionId, isAvailable) {
+    if (!isAvailable) {
+      return label;
+    }
+    return (
+      <button type="button" className="jump-link" onClick={() => jumpToSection(sectionId)}>
+        {label}
+      </button>
+    );
+  }
+
+  function renderCountBreakdown(counts, healthSectionId, comparisonSectionId) {
+    const parts = [
+      { key: 'files', count: counts.files, label: 'validation', sectionId: '' },
+      { key: 'health', count: counts.health, label: 'health', sectionId: healthSectionId },
+      { key: 'comparison', count: counts.comparison, label: 'comparison', sectionId: comparisonSectionId },
+    ].filter((part) => part.count > 0);
+
+    if (parts.length === 0) {
+      return '0';
+    }
+
+    return parts.map((part, index) => (
+      <span key={part.key}>
+        {index > 0 ? ', ' : ''}
+        {renderJumpLabel(`${part.count} ${part.label}`, part.sectionId, Boolean(part.sectionId))}
+      </span>
+    ));
   }
 
   function openReviewedMetadataInGenerator() {
@@ -1193,9 +1267,9 @@ export default function App() {
           <div className="feedback-block feedback-health" role="status" aria-live="polite">
             <strong>Citation Health Scan Summary</strong>
             <ul>
-              <li>Passing checks: {healthScanSummary.pass}</li>
-              <li>Warnings to review: {healthScanSummary.warning}</li>
-              <li>Errors to fix: {healthScanSummary.error}</li>
+              <li>Errors to fix: {importReviewSummary.errorCount}</li>
+              <li>Warnings to review: {importReviewSummary.warningCount}</li>
+              <li>Passing checks: {importReviewSummary.passCount}</li>
             </ul>
           </div>
         )}
@@ -1307,113 +1381,128 @@ export default function App() {
               )}
               {(importStatus.review || importStatus.healthScan.length > 0 || importStatus.comparisons.length > 0) && (
                 <div className="feedback-block feedback-health">
-                  <strong>Metadata Review</strong>
-                  {metadataFileChecks.length > 0 && (
-                    <>
-                      <p className="review-summary">Files and schema validation</p>
-                      <ul className="health-list">
-                        {metadataFileChecks.map((check, index) => renderHealthCheckCard(check, `metadata-file-${index}`))}
-                      </ul>
-                    </>
-                  )}
-                  {importStatus.review && (
-                    <p className="review-summary">
-                      Correct: {importStatus.review.summary?.byStatus?.correct ?? 0} | Missing: {importStatus.review.summary?.byStatus?.missing ?? 0} | Outdated: {importStatus.review.summary?.byStatus?.outdated ?? 0} | Invalid: {importStatus.review.summary?.byStatus?.invalid ?? 0}
-                    </p>
-                  )}
-                  {metadataReviewRecommendations.length > 0 && (
-                    <>
-                      <p className="review-summary review-subheading">Recommendations</p>
-                      <ul>
-                        {metadataReviewRecommendations.map((item, index) => (
-                          <li key={`summary-recommendation-${index}`}>{item}</li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                  {importReviewSummary.warnings.length > 0 && (
-                    <>
-                      <p className="review-summary review-subheading">
-                        {importReviewHeadline(importStatus, importReviewSummary.warningCount)}
-                      </p>
-                      <ul>
-                        {importReviewSummary.warnings.map((item, index) => (
-                          <li key={`summary-warning-${index}`}>{item}</li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                  {Array.isArray(importStatus.review?.findings) && importStatus.review.findings.length > 0 && (
-                    <>
-                      <p className="review-summary review-subheading">Metadata review findings</p>
-                      <ul>
-                        {importStatus.review.findings.map((finding, index) => (
-                          <li key={`review-finding-${finding.id || index}`}>
+                  <strong>Citation Health Scan Summary</strong>
+                  <p className="review-summary">
+                    <span className="review-label">File and schema validation{fileValidationStatus ? ':' : ''}</span>
+                    {fileValidationStatus ? ` ${fileValidationStatus}` : ''}
+                  </p>
+                  {fileStateFindings.length > 0 ? (
+                    <ul>
+                      {fileStateFindings.map((finding, index) => {
+                        const comparisonTarget = comparisonFileTargets[finding.file];
+                        return (
+                          <li key={`file-finding-${finding.id || index}`}>
                             [{formatReviewStatus(finding.status)} | {formatReviewAction(finding.action)}]
-                            {finding.file ? ` ${finding.file}:` : ''} {finding.message}
+                            {finding.file ? ` ${finding.file}:` : ''} {stripLeadingFileName(finding.message, finding.file)}
+                            {comparisonTarget ? (
+                              <>
+                                {' '}
+                                {renderJumpLabel('Field-by-Field Comparison', comparisonTarget, true)}
+                              </>
+                            ) : null}
                           </li>
-                        ))}
-                      </ul>
-                    </>
+                        );
+                      })}
+                    </ul>
+                  ) : metadataFileChecks.length > 0 && (
+                    <ul className="health-list">
+                      {metadataFileChecks.map((check, index) => renderHealthCheckCard(check, `metadata-file-${index}`))}
+                    </ul>
                   )}
+                  <ul className="review-summary review-subheading review-count-list">
+                    <li>
+                      <span className="review-label">Errors to fix:</span>{' '}
+                      {renderCountBreakdown(importReviewSummary.breakdown.error, 'health-error-section', '')}
+                    </li>
+                    <li>
+                      <span className="review-label">Warnings to review:</span>{' '}
+                      {renderCountBreakdown(importReviewSummary.breakdown.warning, 'health-warning-section', 'comparison-review-section')}
+                    </li>
+                    <li>
+                      <span className="review-label">Passing checks:</span>{' '}
+                      {renderCountBreakdown(importReviewSummary.breakdown.pass, 'health-pass-section', 'comparison-identical-section')}
+                    </li>
+                  </ul>
+                  <p className="review-summary review-subheading">
+                    Import review never overwrites repository files automatically; you choose what to update.
+                  </p>
                   {importStatus.healthScan.length > 0 && (
-                    <>
-                      <p className="review-summary review-subheading">Citation Health Scan Summary</p>
-                      <p className="review-summary">
-                        Passing checks: {healthScanSummary.pass} | Warnings to review: {healthScanSummary.warning} | Errors to fix: {healthScanSummary.error}
-                      </p>
-                      <div className="actions">
-                        <button type="button" onClick={openReviewedMetadataInGenerator}>
-                          Open Reviewed Metadata In Editor
-                        </button>
-                      </div>
-
-                      {healthPassChecks.length > 0 && (
-                        <div className="health-group">
-                          <h3>Passing health checks</h3>
-                          <ul className="health-list">
-                            {healthPassChecks.map((check, index) => renderHealthCheckCard(check, `health-pass-${index}`))}
-                          </ul>
-                        </div>
-                      )}
-
-                      {healthWarningChecks.length > 0 && (
-                        <div className="health-group">
-                          <h3>Health check warnings (review)</h3>
-                          <ul className="health-list">
-                            {healthWarningChecks.map((check, index) => renderHealthCheckCard(check, `health-warning-${index}`))}
-                          </ul>
-                        </div>
-                      )}
-
-                      {healthErrorChecks.length > 0 && (
-                        <div className="health-group">
-                          <h3>Health check errors (fix)</h3>
-                          <ul className="health-list">
-                            {healthErrorChecks.map((check, index) => renderHealthCheckCard(check, `health-error-${index}`))}
-                          </ul>
-                        </div>
-                      )}
-                    </>
+                    <div className="actions">
+                      <button type="button" onClick={openReviewedMetadataInGenerator}>
+                        Open Reviewed Metadata In Editor
+                      </button>
+                    </div>
                   )}
-                  {importStatus.comparisons.length > 0 && (
-                    <>
-                      <p className="review-summary review-subheading">Field-by-field comparison (existing files vs live GitHub metadata)</p>
-                      <ul className="comparison-list">
-                        {importStatus.comparisons.map((item, index) => (
-                          <li key={`comparison-${item.file}-${item.field}-${index}`} className="comparison-item">
-                            <div className="comparison-header">
-                              <strong>{item.file} - {item.field}</strong>
-                              <span className={comparisonStatusClass(item.status)}>{formatComparisonStatus(item.status)}</span>
-                            </div>
-                            <p><span>Current:</span> {item.currentValue || '(missing)'}</p>
-                            <p><span>GitHub:</span> {item.githubValue || '(cannot determine)'}</p>
-                            <p><span>Recommendation:</span> {item.recommendation}</p>
-                          </li>
-                        ))}
+                </div>
+              )}
+              {importStatus.healthScan.some((check) => !isMetadataFileCheck(check)) && (
+                <div className="feedback-block feedback-review">
+                  <strong>Metadata Review</strong>
+                  {healthErrorChecks.length > 0 && (
+                    <div className="health-group" id="health-error-section">
+                      <h3>Health check errors (fix)</h3>
+                      <ul className="health-list">
+                        {healthErrorChecks.map((check, index) => renderHealthCheckCard(check, `health-error-${index}`))}
                       </ul>
-                    </>
+                    </div>
                   )}
+
+                  {healthWarningChecks.length > 0 && (
+                    <div className="health-group" id="health-warning-section">
+                      <h3>Health check warnings (review)</h3>
+                      <ul className="health-list">
+                        {healthWarningChecks.map((check, index) => renderHealthCheckCard(check, `health-warning-${index}`))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {healthPassChecks.length > 0 && (
+                    // Passing checks are collapsed by default; the summary link expands this section.
+                    <details className="health-group comparison-section-collapsible" id="health-pass-section">
+                      <summary><h3>Passing health checks ({healthPassChecks.length})</h3></summary>
+                      <ul className="health-list">
+                        {healthPassChecks.map((check, index) => renderHealthCheckCard(check, `health-pass-${index}`))}
+                      </ul>
+                    </details>
+                  )}
+                </div>
+              )}
+              {comparisonSections.length > 0 && (
+                <div className="feedback-block feedback-comparison" id="comparison-section">
+                  <strong>Field-by-field comparison (existing files vs live GitHub metadata)</strong>
+                  {comparisonSections.map((section) => {
+                    const groupList = section.groups.map((group) => (
+                      <div key={group.id} id={group.id} className="comparison-file-group">
+                        <h4>{group.label}</h4>
+                        <ul className="comparison-list">
+                          {group.items.map((item, index) => (
+                            <li key={`comparison-${item.file}-${item.field}-${index}`} className="comparison-item">
+                              <div className="comparison-header">
+                                <strong>{formatComparisonFieldLabel(item.field)}</strong>
+                                <span className={comparisonStatusClass(item.status)}>{formatComparisonStatus(item.status)}</span>
+                              </div>
+                              <p><span>Current:</span> {item.currentValue || '(missing)'}</p>
+                              <p><span>GitHub:</span> {item.githubValue || '(cannot determine)'}</p>
+                              <p><span>Recommendation:</span> {item.recommendation}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ));
+
+                    // Identical fields are collapsed by default so differences stand out.
+                    return section.key === 'identical' ? (
+                      <details key={section.key} id={section.id} className="health-group comparison-section-collapsible">
+                        <summary><h3>{section.title} ({section.count})</h3></summary>
+                        {groupList}
+                      </details>
+                    ) : (
+                      <div key={section.key} id={section.id} className="health-group">
+                        <h3>{section.title} ({section.count})</h3>
+                        {groupList}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

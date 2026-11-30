@@ -535,6 +535,51 @@ button.loading-button {
   margin-top: 16px;
 }
 
+.comparison-file-group h4 {
+  margin: 10px 0 6px;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.comparison-section-collapsible summary {
+  cursor: pointer;
+}
+
+.comparison-section-collapsible summary h3 {
+  display: inline;
+}
+
+.feedback-block .review-count-list {
+  margin-top: 8px;
+  list-style: none;
+  padding-left: 0;
+}
+
+.feedback-block .review-count-list li + li {
+  margin-top: 2px;
+}
+
+.review-label {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.jump-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text-emphasis);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.jump-link:hover {
+  background: none;
+  text-decoration: none;
+}
+
 .eyebrow {
   margin: 0 0 8px;
   text-transform: uppercase;

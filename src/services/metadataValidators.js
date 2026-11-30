@@ -232,7 +232,7 @@ export function validateORCID({ file, metadata }) {
     githubValue,
     canDetermine: false,
     recommendations: {
-      'cannot determine': 'ORCID cannot be determined from GitHub metadata alone; review manually.',
+      'cannot determine': 'Verify author ORCID iDs manually (for example, by searching orcid.org).',
       missing: 'Add ORCID IDs for authors when available.',
     },
   });
@@ -249,7 +249,7 @@ export function validateDOI({ file, metadata }) {
     githubValue,
     canDetermine: false,
     recommendations: {
-      'cannot determine': 'DOI cannot be determined from GitHub metadata alone; review manually.',
+      'cannot determine': 'Verify the DOI manually (for example, against the Zenodo record for this release).',
       missing: 'Add DOI if you have an archival DOI (for example from Zenodo).',
     },
   });
