@@ -94,8 +94,7 @@ During export, OpenCite validates generated `.zenodo.json` metadata. ZIP exports
 
 Some browsers or operating systems may save the standalone Zenodo download as
 `zenodo.json` even though OpenCite requests `.zenodo.json`. Rename that file to
-`.zenodo.json` before adding it to a repository, or use **Download ZIP (Both
-Files)**: the archive contains `CITATION.cff`, `.zenodo.json`, and the validation
+`.zenodo.json` before adding it to a repository, or use **Download ZIP (All Files)**: the archive contains `CITATION.cff`, `.zenodo.json`, and the validation
 report with the exact filenames. Extract the metadata files before using them.
 
 ### GitHub Pages deployment
