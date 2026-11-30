@@ -71,6 +71,16 @@ export function findMatchingAuthorIndex(authors, candidate, candidates = []) {
     return conflictingCandidate ? [] : [index];
   });
 
+  // Return a unique exact unidentified-name match before fuzzy ambiguity checks
+  const exactUnidentifiedMatches = matchingIndexes.filter((index) => (
+    !orcid
+    && !normalizedOrcid(authors[index])
+    && normalizedNameKey(authors[index]) === normalizedNameKey(candidate)
+  ));
+  if (exactUnidentifiedMatches.length === 1) {
+    return exactUnidentifiedMatches[0];
+  }
+
   const identityPool = [...authors, ...candidates];
   const candidateFirst = firstGivenName(candidate);
   if (candidateFirst.length === 1) {
