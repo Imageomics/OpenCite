@@ -74,6 +74,16 @@ test('fetchJson recognizes GitHub rate-limit 403 responses from the response mes
   }
 });
 
+test('fetchJson recognizes GitHub HTTP 429 as rate limiting', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ message: 'Too many requests' }, { status: 429 });
+  try {
+    assert.equal((await fetchJson('https://api.github.com/repos/test-owner/test-repo')).rateLimited, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('buildGithubCommitListApiUrl preserves default branch filters and encodes branch names', () => {
   assert.equal(
     buildGithubCommitListApiUrl('Imageomics', 'OpenCite'),
@@ -887,7 +897,7 @@ test('importGithubMetadata ignores invalid .zenodo.json and still uses repositor
 test('importGithubMetadata includes contributor authors in addition to citation authors', async () => {
   const originalFetch = globalThis.fetch;
 
-  const citationText = `cff-version: 1.2.0\ntitle: "OpenCite"\nversion: "1.0.0"\ndate-released: "2025-01-02"\nrepository-code: "https://github.com/test-owner/test-repo"\nauthors:\n  - family-names: "Doe"\n    given-names: "Jane"\n`;
+  const citationText = `cff-version: 1.2.0\ntitle: "OpenCite"\nversion: "1.0.0"\ndate-released: "2025-01-02"\nrepository-code: "https://github.com/test-owner/test-repo"\nauthors:\n  - family-names: "Doe"\n    given-names: "Jane"\n  - family-names: "Bradley"\n    given-names: "John"\n  - family-names: "Lapp"\n    given-names: "Hilmar"\n`;
   const citationBase64 = Buffer.from(citationText, 'utf8').toString('base64');
 
   globalThis.fetch = async (url) => {
@@ -927,8 +937,14 @@ test('importGithubMetadata includes contributor authors in addition to citation 
     if (value.includes('/repos/test-owner/test-repo/contributors?')) {
       return Response.json([
         { login: 'janedoe', type: 'User' },
+        { login: 'johnbradley', type: 'User' },
+        { login: 'hlapp', type: 'User' },
         { login: 'johnsmith', type: 'User' },
       ]);
+    }
+
+    if (value.endsWith('/users/johnbradley') || value.endsWith('/users/hlapp')) {
+      return Response.json({ message: 'API rate limit exceeded' }, { status: 403 });
     }
 
     if (value.endsWith('/users/janedoe')) {
@@ -970,6 +986,11 @@ test('importGithubMetadata includes contributor authors in addition to citation 
     assert.equal(result.errors.length, 0);
     assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Jane' && author.familyNames === 'Doe'), true);
     assert.equal(result.metadata.authors.some((author) => author.givenNames === 'John' && author.familyNames === 'Smith'), true);
+    assert.equal(result.metadata.authors.some((author) => author.givenNames === 'John' && author.familyNames === 'Bradley'), true);
+    assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Hilmar' && author.familyNames === 'Lapp'), true);
+    assert.equal(result.metadata.authors.some((author) => /^(johnbradley|hlapp)$/i.test(author.givenNames)), false);
+    assert.equal(result.warnings.filter((warning) => warning.code === 'rate-limited').length, 2);
+    assert.equal(result.warnings.some((warning) => warning.code === 'contributor-names-unavailable'), true);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -1018,6 +1039,8 @@ test('importGithubMetadata ignores username-like contributors when no real profi
     if (value.includes('/repos/test-owner/test-repo/contributors?')) {
       return Response.json([
         { login: 'jane-doe-42', type: 'User' },
+        { login: 'hlapp', type: 'User' },
+        { login: 'johnbradley', type: 'User' },
       ]);
     }
 
@@ -1030,7 +1053,12 @@ test('importGithubMetadata ignores username-like contributors when no real profi
       });
     }
 
-    if (value.endsWith('/users/jane-doe-42/social_accounts')) {
+    if (value.endsWith('/users/hlapp') || value.endsWith('/users/johnbradley')) {
+      const login = value.split('/').at(-1);
+      return Response.json({ login, type: 'User', name: login === 'hlapp' ? '' : 'JohnBradley' });
+    }
+
+    if (value.endsWith('/users/jane-doe-42/social_accounts') || value.endsWith('/users/hlapp/social_accounts') || value.endsWith('/users/johnbradley/social_accounts')) {
       return Response.json([]);
     }
 
@@ -1049,6 +1077,7 @@ test('importGithubMetadata ignores username-like contributors when no real profi
     assert.equal(result.errors.length, 0);
     assert.equal(result.metadata.authors.some((author) => /jane|doe/i.test(author.givenNames ?? '') || /jane|doe/i.test(author.familyNames ?? '')), false);
     assert.equal(result.metadata.authors.length, 0);
+    assert.equal(result.warnings.some((warning) => warning.code === 'contributor-names-unavailable'), true);
   } finally {
     globalThis.fetch = originalFetch;
   }

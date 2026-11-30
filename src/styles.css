@@ -670,18 +670,21 @@ h1 {
   color: var(--text-secondary);
 }
 
-label {
+label,
+.authors-field {
   display: grid;
   align-content: start;
   gap: 8px;
 }
 
-label span {
+label span,
+.authors-field > span {
   font-size: 0.92rem;
   color: var(--text-secondary);
 }
 
-label.field-error {
+label.field-error,
+.authors-field.field-error {
   padding: 8px 10px;
   border: 1px solid var(--status-error-border);
   border-radius: 12px;
@@ -838,6 +841,24 @@ textarea {
   gap: 4px;
   text-align: left;
   border-radius: 16px;
+}
+
+.orcid-affiliation-options {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.orcid-affiliation-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.orcid-affiliation-option input {
+  width: auto;
 }
 
 .author-actions button {

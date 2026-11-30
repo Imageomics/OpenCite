@@ -1,3 +1,6 @@
+import { givenNamesHavePrefix } from '../utils/authors.js';
+import { isValidOrcidFormat, normalizeOrcid, stripOrcidUrl } from '../utils/orcid.js';
+
 function quoteQueryValue(value) {
   return `"${String(value ?? '').replace(/"/g, '\\"').trim()}"`;
 }
@@ -7,18 +10,23 @@ function quoteQueryValue(value) {
 // match hides valid results. It is only used to rank and disambiguate.
 export function buildOrcidQuery({ givenNames, familyNames }) {
   const parts = [];
-  const given = String(givenNames ?? '').trim();
+  const given = String(givenNames ?? '').trim().split(/\s+/)[0];
   const family = String(familyNames ?? '').trim();
 
   if (given) {
-    parts.push(`given-names:${quoteQueryValue(given)}`);
+    const searchablePrefix = /^[A-Za-z]{3,5}$/.test(given);
+    parts.push(`given-names:${searchablePrefix ? `${given}*` : quoteQueryValue(given)}`);
   }
 
   if (family) {
     parts.push(`family-name:${quoteQueryValue(family)}`);
   }
 
-  return parts.join(' AND ');
+  const primaryQuery = parts.join(' AND ');
+  if (!given || !family) {
+    return primaryQuery;
+  }
+  return `(${primaryQuery}) OR (other-names:${quoteQueryValue(given)} AND other-names:${quoteQueryValue(family)})`;
 }
 
 function normalizeCandidate(result) {
@@ -29,6 +37,10 @@ function normalizeCandidate(result) {
 
   const givenNames = String(result?.['given-names'] ?? '').trim();
   const familyNames = String(result?.['family-names'] ?? '').trim();
+  const rawOtherNames = result?.['other-name'];
+  const otherNames = (Array.isArray(rawOtherNames) ? rawOtherNames : [rawOtherNames])
+    .map((name) => String(name ?? '').trim())
+    .filter(Boolean);
   const affiliations = [];
 
   for (const key of ['institution-name', 'employment-org-name', 'ror-org-name']) {
@@ -44,9 +56,10 @@ function normalizeCandidate(result) {
     orcid: `https://orcid.org/${orcidId}`,
     givenNames,
     familyNames,
+    otherNames,
     affiliations,
     affiliation: affiliations[0] ?? '',
-    label: [givenNames, familyNames].filter(Boolean).join(' ').trim() || orcidId,
+    label: [givenNames, familyNames].filter(Boolean).join(' ').trim() || otherNames[0] || orcidId,
   };
 }
 
@@ -172,6 +185,22 @@ function getCandidateAffiliations(candidate) {
   return candidate?.affiliation ? [candidate.affiliation] : [];
 }
 
+function namesMayMatch(author, candidate) {
+  const given = normalizeName(author?.givenNames).split(' ')[0];
+  const family = normalizeName(author?.familyNames);
+  if (!given || !family) return false;
+
+  const primaryMatches = normalizeName(candidate.givenNames).split(' ')[0] === given
+    && normalizeName(candidate.familyNames) === family;
+  const prefixMatches = normalizeName(candidate.familyNames) === family
+    && givenNamesHavePrefix(author.givenNames, candidate.givenNames);
+  const otherNameMatches = (candidate.otherNames ?? []).some((name) => {
+    const normalized = normalizeName(name);
+    return normalized.startsWith(`${given} `) && normalized.endsWith(` ${family}`);
+  });
+  return primaryMatches || prefixMatches || otherNameMatches;
+}
+
 function rankCandidates(candidates, author) {
   const given = normalizeName(author?.givenNames);
   const family = normalizeName(author?.familyNames);
@@ -181,16 +210,27 @@ function rankCandidates(candidates, author) {
     .map((candidate, index) => {
       const exactNameMatch = normalizeName(candidate.givenNames) === given
         && normalizeName(candidate.familyNames) === family;
+      const possibleNameMatch = namesMayMatch(author, candidate);
       const affiliationMatch = Boolean(affiliation) && getCandidateAffiliations(candidate)
         .some((candidateAffiliation) => affiliationLooksSimilar(affiliation, candidateAffiliation));
-      return { candidate, index, exactNameMatch, affiliationMatch };
+      const exactOtherName = (candidate.otherNames ?? []).some((name) => normalizeName(name) === `${given} ${family}`);
+      const prefixMatch = normalizeName(candidate.familyNames) === family
+        && givenNamesHavePrefix(author.givenNames, candidate.givenNames);
+      const strongNameMatch = exactNameMatch || exactOtherName || (prefixMatch && affiliationMatch);
+      return { candidate, index, strongNameMatch, possibleNameMatch, affiliationMatch, exactNameMatch };
     })
     .sort((left, right) => {
-      if (left.exactNameMatch !== right.exactNameMatch) {
-        return left.exactNameMatch ? -1 : 1;
+      if (left.strongNameMatch !== right.strongNameMatch) {
+        return left.strongNameMatch ? -1 : 1;
+      }
+      if (left.possibleNameMatch !== right.possibleNameMatch) {
+        return left.possibleNameMatch ? -1 : 1;
       }
       if (left.affiliationMatch !== right.affiliationMatch) {
         return left.affiliationMatch ? -1 : 1;
+      }
+      if (left.exactNameMatch !== right.exactNameMatch) {
+        return left.exactNameMatch ? -1 : 1;
       }
       return left.index - right.index;
     })
@@ -204,6 +244,10 @@ export function pickPreferredOrcidCandidate(author, candidates) {
   const exactNameMatches = candidates.filter((candidate) => {
     return normalizeName(candidate.givenNames) === given && normalizeName(candidate.familyNames) === family;
   });
+
+  if (candidates.some((candidate) => namesMayMatch(author, candidate) && !exactNameMatches.includes(candidate))) {
+    return null;
+  }
 
   if (exactNameMatches.length === 1) {
     return exactNameMatches[0];
@@ -222,13 +266,8 @@ export function pickPreferredOrcidCandidate(author, candidates) {
   return null;
 }
 
-export async function searchOrcidCandidates(author, { signal } = {}) {
-  const query = buildOrcidQuery(author);
-  if (!query) {
-    return { suggestions: [], preferred: null, incomplete: false };
-  }
-
-  const response = await fetch(`https://pub.orcid.org/v3.0/expanded-search/?q=${encodeURIComponent(query)}&rows=1000`, {
+async function fetchExpandedSearch(query, rows, signal) {
+  const response = await fetch(`https://pub.orcid.org/v3.0/expanded-search/?q=${encodeURIComponent(query)}&rows=${rows}`, {
     headers: {
       Accept: 'application/json',
     },
@@ -240,12 +279,23 @@ export async function searchOrcidCandidates(author, { signal } = {}) {
   }
 
   const payload = await response.json();
-  const results = payload?.['expanded-result'];
   const total = payload?.['num-found'];
+  const results = total === 0 && payload?.['expanded-result'] === null
+    ? []
+    : payload?.['expanded-result'];
   if (!Array.isArray(results) || !Number.isInteger(total) || total < results.length) {
     throw new Error('ORCID search returned an invalid response.');
   }
+  return { results, total };
+}
 
+export async function searchOrcidCandidates(author, { signal } = {}) {
+  const query = buildOrcidQuery(author);
+  if (!query) {
+    return { suggestions: [], preferred: null, incomplete: false };
+  }
+
+  const { results, total } = await fetchExpandedSearch(query, 1000, signal);
   const candidates = results.map((result) => normalizeCandidate(result)).filter(Boolean);
   const incomplete = results.length < total || candidates.length < results.length;
   return {
@@ -253,6 +303,22 @@ export async function searchOrcidCandidates(author, { signal } = {}) {
     preferred: incomplete ? null : pickPreferredOrcidCandidate(author, candidates),
     incomplete,
   };
+}
+
+export async function searchOrcidAffiliations(orcid, { signal } = {}) {
+  const id = stripOrcidUrl(orcid).toUpperCase();
+  if (!id || !isValidOrcidFormat(id)) {
+    throw new Error('Enter a valid ORCID before suggesting affiliations.');
+  }
+  const { results, total } = await fetchExpandedSearch(`orcid:${id}`, 2, signal);
+  if (total === 0) {
+    throw new Error('No public ORCID record was found for this identifier.');
+  }
+  const candidate = normalizeCandidate(results[0]);
+  if (total !== 1 || results.length !== 1 || normalizeOrcid(candidate?.orcid) !== normalizeOrcid(id)) {
+    throw new Error('ORCID search returned an invalid response.');
+  }
+  return candidate.affiliations;
 }
 
 export function createOrcidLookupController() {
@@ -289,6 +355,19 @@ export function createOrcidLookupController() {
       pending.add(controller);
       try {
         return await searchOrcidCandidates(author, { signal: controller.signal });
+      } finally {
+        pending.delete(controller);
+      }
+    },
+    async searchAffiliations(orcid) {
+      if (!enabled) {
+        throw new Error('ORCID lookup is disabled.');
+      }
+
+      const controller = new AbortController();
+      pending.add(controller);
+      try {
+        return await searchOrcidAffiliations(orcid, { signal: controller.signal });
       } finally {
         pending.delete(controller);
       }

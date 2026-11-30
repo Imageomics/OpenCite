@@ -1,5 +1,12 @@
 import { toZenodoOrcid } from './orcid.js';
 
+export function givenNamesHavePrefix(left, right) {
+  const firstName = (value) => String(value ?? '').trim().toLowerCase().split(/\s+/)[0];
+  const a = firstName(left);
+  const b = firstName(right);
+  return a !== b && Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a));
+}
+
 function normalizeAuthorsInput(authorsInput) {
   if (!Array.isArray(authorsInput)) {
     return [];

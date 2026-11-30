@@ -30,12 +30,57 @@ test('ORCID suggestions show names and affiliations, and lookup can be disabled'
     assert.match(enabled, /ORCID: 0000-0000-0000-0001/);
     assert.match(enabled, /type="checkbox" checked=""/);
 
+    const withAffiliations = {
+      ...props,
+      form: { authors: [{ ...form.authors[0], orcid: candidate.orcid }] },
+      orcidSuggestions: {},
+      orcidAffiliations: { [candidate.orcid]: candidate.affiliations },
+    };
+    const offered = renderToStaticMarkup(React.createElement(MetadataForm, withAffiliations));
+    assert.match(offered, /Choose ORCID affiliations for Jane Doe \(optional\)/);
+    assert.match(offered, /type="checkbox"[^>]*\/><span>First University<\/span>/);
+    assert.match(offered, /type="checkbox"[^>]*\/><span>Second Institute<\/span>/);
+    assert.match(offered, /disabled="">Use selected affiliations/);
+
+    const alreadyFilled = renderToStaticMarkup(React.createElement(MetadataForm, {
+      ...withAffiliations,
+      form: { authors: [{ ...withAffiliations.form.authors[0], affiliation: 'Existing University' }] },
+    }));
+    assert.doesNotMatch(alreadyFilled, /Choose ORCID affiliations/);
+
+    const differentOrcid = renderToStaticMarkup(React.createElement(MetadataForm, {
+      ...withAffiliations,
+      form: { authors: [{ ...form.authors[0], orcid: '0000-0002-1825-0097' }] },
+    }));
+    assert.doesNotMatch(differentOrcid, /Choose ORCID affiliations/);
+    assert.match(differentOrcid, /Suggest affiliations/);
+
+    const unavailable = renderToStaticMarkup(React.createElement(MetadataForm, {
+      ...withAffiliations,
+      orcidAffiliations: {},
+      affiliationLookupStatus: { [candidate.orcid]: { error: 'No public affiliations are listed for this ORCID.' } },
+    }));
+    assert.match(unavailable, /No public affiliations are listed/);
+    assert.doesNotMatch(alreadyFilled, /Suggest affiliations/);
+
     const disabled = renderToStaticMarkup(React.createElement(MetadataForm, {
       ...props,
       orcidLookupEnabled: false,
       orcidSuggestions: {},
     }));
     assert.match(disabled, /disabled="">Suggest ORCID/);
+
+    const duplicates = renderToStaticMarkup(React.createElement(MetadataForm, {
+      ...props,
+      form: {
+        authors: [
+          { givenNames: 'Jane', familyNames: 'Doe', orcid: '', affiliation: '' },
+          { givenNames: 'Jane M.', familyNames: 'Doe', orcid: '', affiliation: '' },
+        ],
+      },
+    }));
+    assert.match(duplicates, /Review possible duplicate authors/);
+    assert.match(duplicates, /Rows 1 and 2/);
   } finally {
     await server.close();
   }

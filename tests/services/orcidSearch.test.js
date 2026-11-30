@@ -6,6 +6,7 @@ import {
   buildOrcidQuery,
   createOrcidLookupController,
   pickPreferredOrcidCandidate,
+  searchOrcidAffiliations,
   searchOrcidCandidates,
 } from '../../src/services/orcidSearch.js';
 
@@ -15,8 +16,134 @@ test('ORCID query does not require the affiliation to match', () => {
     familyNames: 'Campolongo',
     affiliation: '@Imageomics, @ABC, @FAIR4AI-Bio',
   });
+  assert.equal(query, '(given-names:"Elizabeth" AND family-name:"Campolongo") OR (other-names:"Elizabeth" AND other-names:"Campolongo")');
+});
 
-  assert.equal(query, 'given-names:"Elizabeth" AND family-name:"Campolongo"');
+test('looks up public affiliations by the exact existing ORCID', async () => {
+  const originalFetch = globalThis.fetch;
+  let query;
+  globalThis.fetch = async (url) => {
+    query = new URL(url).searchParams.get('q');
+    return {
+      ok: true,
+      json: async () => ({
+        'num-found': 1,
+        'expanded-result': [{
+          'orcid-id': '0000-0003-0583-8585',
+          'institution-name': ['Imageomics Institute', 'Purdue University'],
+        }],
+      }),
+    };
+  };
+  try {
+    assert.deepEqual(await searchOrcidAffiliations('https://orcid.org/0000-0003-0583-8585'), [
+      'Imageomics Institute', 'Purdue University',
+    ]);
+    assert.equal(query, 'orcid:0000-0003-0583-8585');
+    await assert.rejects(searchOrcidAffiliations('invalid'), /valid ORCID/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('does not use affiliations from another record and reports missing records', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => ({
+      ok: true,
+      json: async () => ({
+        'num-found': 1,
+        'expanded-result': [{ 'orcid-id': '0000-0001-9107-0714', 'institution-name': ['Other University'] }],
+      }),
+    });
+    await assert.rejects(searchOrcidAffiliations('0000-0003-0583-8585'), /invalid response/);
+    globalThis.fetch = async () => ({
+      ok: true,
+      json: async () => ({ 'num-found': 0, 'expanded-result': null }),
+    });
+    await assert.rejects(searchOrcidAffiliations('0000-0003-0583-8585'), /No public ORCID record/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('middle-name variants are discoverable but never automatically selected', async () => {
+  const originalFetch = globalThis.fetch;
+  let query;
+  globalThis.fetch = async (url) => {
+    query = new URL(url).searchParams.get('q');
+    return {
+      ok: true,
+      json: async () => ({
+        'num-found': 1,
+        'expanded-result': [{
+          'orcid-id': '0000-0003-0583-8585',
+          'given-names': 'Matthew',
+          'family-names': 'Thompson',
+          'institution-name': ['Imageomics Institute'],
+        }],
+      }),
+    };
+  };
+  try {
+    const result = await searchOrcidCandidates({
+      givenNames: 'Matthew M.',
+      familyNames: 'Thompson',
+      affiliation: 'Imageomics',
+    });
+    assert.equal(query, '(given-names:"Matthew" AND family-name:"Thompson") OR (other-names:"Matthew" AND other-names:"Thompson")');
+    assert.equal(result.suggestions[0].orcid, 'https://orcid.org/0000-0003-0583-8585');
+    assert.equal(result.preferred, null);
+    assert.equal(pickPreferredOrcidCandidate(
+      { givenNames: 'Matthew', familyNames: 'Thompson' },
+      [
+        { givenNames: 'Matthew', familyNames: 'Thompson' },
+        { givenNames: 'Matthew M.', familyNames: 'Thompson' },
+      ],
+    ), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('short given names find and rank longer names with matching affiliations', async () => {
+  const originalFetch = globalThis.fetch;
+  let query;
+  globalThis.fetch = async (url) => {
+    query = new URL(url).searchParams.get('q');
+    return {
+      ok: true,
+      json: async () => ({
+        'num-found': 7,
+        'expanded-result': [
+          ...Array.from({ length: 6 }, (_, index) => ({
+            'orcid-id': `other-${index}`,
+            'given-names': 'Matt',
+            'family-names': 'Thompson',
+            'institution-name': [],
+          })),
+          {
+            'orcid-id': '0000-0003-0583-8585',
+            'given-names': 'Matthew',
+            'family-names': 'Thompson',
+            'institution-name': ['Imageomics Institute'],
+          },
+        ],
+      }),
+    };
+  };
+  try {
+    const result = await searchOrcidCandidates({
+      givenNames: 'Matt',
+      familyNames: 'Thompson',
+      affiliation: 'Imageomics Institute',
+    });
+    assert.match(query, /given-names:Matt\*/);
+    assert.equal(result.suggestions[0].orcid, 'https://orcid.org/0000-0003-0583-8585');
+    assert.equal(result.preferred, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('affiliation matching handles GitHub company lists', () => {
@@ -35,6 +162,54 @@ test('affiliation matching handles GitHub company lists', () => {
   assert.equal(affiliationLooksSimilar('Harvard University, Massachusetts Institute of Technology', 'Massachusetts Institute of Technology'), true);
   assert.equal(affiliationLooksSimilar('The Ohio State University', 'Ohio State University'), true);
   assert.equal(affiliationLooksSimilar('Ohio State University', 'The Ohio State University'), true);
+});
+
+test('empty ORCID searches accept the API null result list', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ 'num-found': 0, 'expanded-result': null }),
+  });
+  try {
+    assert.deepEqual(await searchOrcidCandidates({ givenNames: 'Example', familyNames: 'Person' }), {
+      suggestions: [],
+      preferred: null,
+      incomplete: false,
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('public other names appear as suggestions without automatic assignment', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      'num-found': 1,
+      'expanded-result': [{
+        'orcid-id': '0000-0003-0846-2413',
+        'given-names': null,
+        'family-names': null,
+        'other-name': ['Elizabeth G. Campolongo', 'Elizabeth Grace Campolongo'],
+      }],
+    }),
+  });
+  try {
+    const result = await searchOrcidCandidates({ givenNames: 'Elizabeth G.', familyNames: 'Campolongo' });
+    assert.equal(result.suggestions[0].label, 'Elizabeth G. Campolongo');
+    assert.equal(result.suggestions[0].orcid, 'https://orcid.org/0000-0003-0846-2413');
+    assert.equal(result.preferred, null);
+    assert.equal(pickPreferredOrcidCandidate(
+      { givenNames: 'Elizabeth', familyNames: 'Campolongo' },
+      [
+        { givenNames: 'Elizabeth', familyNames: 'Campolongo', otherNames: [] },
+        { givenNames: '', familyNames: '', otherNames: ['Elizabeth G. Campolongo'] },
+      ],
+    ), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('search ranks candidates using every returned ORCID affiliation', async () => {
@@ -319,11 +494,27 @@ test('ORCID lookup can be disabled, aborts pending requests, and can be re-enabl
     assert.equal(lookup.enabled, false);
     assert.notEqual(lookup.generation, generation);
     await assert.rejects(lookup.search(author), /disabled/);
+    await assert.rejects(lookup.searchAffiliations('0000-0003-0583-8585'), /disabled/);
     assert.equal(requests, 1);
 
     lookup.setEnabled(true);
     assert.deepEqual(await lookup.search(author), { suggestions: [], preferred: null, incomplete: false });
     assert.equal(requests, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('disabling ORCID lookup aborts pending affiliation requests', async () => {
+  const originalFetch = globalThis.fetch;
+  const lookup = createOrcidLookupController();
+  globalThis.fetch = (url, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('aborted')));
+  });
+  try {
+    const pending = lookup.searchAffiliations('0000-0003-0583-8585');
+    lookup.setEnabled(false);
+    await assert.rejects(pending, /aborted/);
   } finally {
     globalThis.fetch = originalFetch;
   }

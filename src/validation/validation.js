@@ -128,13 +128,9 @@ export function validateMetadata(form, typeOptions) {
 
   const authors = Array.isArray(form.authors) ? form.authors : [];
   const seenOrcidRows = new Map();
-  const seenNameRows = new Map();
 
   authors.forEach((author, index) => {
     const orcidKey = String(author?.orcid ?? '').trim().toLowerCase();
-    const givenName = String(author?.givenNames ?? '').trim().toLowerCase();
-    const familyName = String(author?.familyNames ?? '').trim().toLowerCase();
-    const nameKey = givenName && familyName ? `${givenName}|${familyName}` : '';
 
     if (orcidKey) {
       const firstRow = seenOrcidRows.get(orcidKey);
@@ -143,16 +139,6 @@ export function validateMetadata(form, typeOptions) {
         duplicateAuthorRows.add(index + 1);
       } else {
         seenOrcidRows.set(orcidKey, index);
-      }
-    }
-
-    if (nameKey) {
-      const firstRow = seenNameRows.get(nameKey);
-      if (firstRow !== undefined) {
-        duplicateAuthorRows.add(firstRow + 1);
-        duplicateAuthorRows.add(index + 1);
-      } else {
-        seenNameRows.set(nameKey, index);
       }
     }
 

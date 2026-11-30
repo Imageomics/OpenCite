@@ -77,7 +77,7 @@ test('release tags default to v plus the version and detect mismatches', () => {
   });
 });
 
-test('validateMetadata flags duplicate authors by normalized name', () => {
+test('validateMetadata does not reject namesakes without matching ORCIDs', () => {
   const form = createBaseForm();
   form.authors.push({
     givenNames: 'jane',
@@ -89,8 +89,7 @@ test('validateMetadata flags duplicate authors by normalized name', () => {
   const normalized = normalizeFormInput(form);
   const errors = validateMetadata(normalized, typeOptions);
 
-  assert.match(String(errors.authors ?? ''), /Duplicate author entries found/i);
-  assert.match(String(errors.authors ?? ''), /1, 2/);
+  assert.equal('authors' in errors, false);
 });
 
 test('validateMetadata flags duplicate authors by ORCID even when names differ', () => {

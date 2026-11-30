@@ -48,10 +48,21 @@ version, license, authors, grants, and DOI/references when available.
 
 ORCID suggestions display the name and public affiliations returned by ORCID
 to help distinguish people with similar names. Selecting a suggestion fills
-only the ORCID field; existing names and affiliations are left unchanged.
+the ORCID field without changing the name or affiliation. If the affiliation
+is empty, you can optionally choose one or more public affiliations from the
+ORCID record; existing affiliations are never overwritten. Selected affiliations
+are joined with semicolons in the Zenodo affiliation field. For an author who
+already has an ORCID, use **Suggest affiliations** to look up that record.
 OpenCite ranks up to 1,000 name matches by affiliation before showing five
 suggestions. If more matches exist, it asks for manual review instead of
 automatically assigning an ORCID.
+Searches use the first given name so records with differing middle initials can
+appear as suggestions, including records that list the person under public
+other names. Short first names also search longer names with the same prefix
+(for example, Matt and Matthew); review these matches manually. The author form flags
+possible duplicates by name and merges entries with the same valid ORCID when
+their nonempty details agree. Conflicting details remain separate for review.
+GitHub import still applies its existing author-matching rules before the form.
 Use **Enable ORCID lookup for imports and suggestions** to disable automatic
 and manual lookups. Turning it off cancels pending lookups but does not remove
 ORCIDs already entered.
@@ -114,6 +125,12 @@ that branch until the first workflow deployment succeeds.
 
 ## GitHub Import Workflow
 
+Successful GitHub imports are cached in the current browser tab for 10 minutes.
+Use **Refresh from GitHub** to bypass the fresh cache. If GitHub rate-limits a
+request, OpenCite can offer a cached import up to one hour old and warns that it
+may be outdated. The session cache can contain imported repository metadata but
+does not store GitHub tokens; it is separated by repository, token, and import options.
+
 1. Paste a GitHub repository URL into the import field.
 2. OpenCite automatically inspects known repository metadata files unless
    disabled by integration options.
@@ -131,6 +148,9 @@ that branch until the first workflow deployment succeeds.
    citation/zenodo/package fields, and contributor enrichment) before loading
    the editable form.
 5. Imported author lists include contributor-based context and are deduplicated.
+   GitHub usernames are not substituted for unavailable contributor names;
+   review the import warnings and author list, and retry with a token if
+   GitHub rate limits prevent profile lookup.
 6. Review, adjust, and regenerate metadata files before release.
 
 ## Validation Behavior
