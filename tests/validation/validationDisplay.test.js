@@ -29,8 +29,10 @@ test('required fields stay neutral until touched or export validation is request
     const initial = renderToStaticMarkup(createElement(MetadataForm, props));
     assert.match(initial, /Title\*/);
     assert.match(initial, /Authors\*/);
+    assert.match(initial, /<span>Publication date\*<\/span>/);
     assert.doesNotMatch(initial, /Title is required|Author is required|Type is required|Version is required|Publication date is required|License is required|input-error/);
     assert.match(initial, /name="title"[^>]*aria-invalid="false"/);
+    assert.match(initial, /name="publicationDate"[^>]*aria-invalid="false"/);
 
     const touched = renderToStaticMarkup(createElement(MetadataForm, {
       ...props,
@@ -41,6 +43,7 @@ test('required fields stay neutral until touched or export validation is request
     assert.match(touched, /Type is required/);
     assert.match(touched, /Version is required/);
     assert.match(touched, /Publication date is required/);
+    assert.match(touched, /name="publicationDate"[^>]*aria-invalid="true"/);
     assert.match(touched, /License is required/);
 
     const attemptedExport = renderToStaticMarkup(createElement(MetadataForm, { ...props, showValidationErrors: true }));
@@ -49,6 +52,7 @@ test('required fields stay neutral until touched or export validation is request
     assert.match(attemptedExport, /Type is required/);
     assert.match(attemptedExport, /Version is required/);
     assert.match(attemptedExport, /Publication date is required/);
+    assert.match(attemptedExport, /name="publicationDate"[^>]*aria-invalid="true"/);
     assert.match(attemptedExport, /License is required/);
     assert.match(attemptedExport, /name="title"[^>]*aria-invalid="true"/);
   } finally {
