@@ -272,7 +272,7 @@ export function MetadataForm({
               </label>
 
               <label className={shouldShowFieldError('publicationDate') ? 'field-error' : ''}>
-                <span>Publication date</span>
+                <span>Publication date*</span>
                 <input
                   className={shouldShowFieldError('publicationDate') ? 'input-error' : ''}
                   name="publicationDate"
