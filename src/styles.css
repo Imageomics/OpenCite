@@ -559,6 +559,17 @@ button.loading-button {
   margin-top: 2px;
 }
 
+.feedback-block .file-validation-notes {
+  margin-top: 2px;
+  padding-left: 22px;
+  list-style: circle;
+  color: var(--text-secondary);
+}
+
+.file-validation-link {
+  margin: 2px 0 6px;
+}
+
 .review-label {
   font-weight: 700;
   color: var(--text-primary);

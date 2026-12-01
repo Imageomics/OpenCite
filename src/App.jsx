@@ -120,6 +120,54 @@ function formatWarningCode(code) {
     .join(' ');
 }
 
+// File validation warnings from importer are displayed in Citation Health Scan Summary,
+// so they are kept out of the general "Import warnings" list.
+const FILE_VALIDATION_WARNING_CODES = new Set([
+  'citation-file-invalid',
+  'citation-file-warning',
+  'citation-file-skipped',
+  'zenodo-file-invalid',
+  'zenodo-file-warning',
+  'zenodo-file-skipped',
+]);
+
+const WARNING_SOURCE_FILES = {
+  citation: 'CITATION.cff',
+  zenodo: '.zenodo.json',
+};
+
+const FILE_SKIPPED_NOTES = {
+  'citation-file-skipped': 'Only authors were imported from this file; other fields came from the repository.',
+  'zenodo-file-skipped': 'No fields were imported from this file; metadata came from the repository instead.',
+};
+
+function isFileValidationWarning(warning) {
+  return FILE_VALIDATION_WARNING_CODES.has(String(warning?.code ?? ''));
+}
+
+// Notes shown under file validation line. "*-file-invalid" is omitted because the
+// file line already lists the validation errors.
+function buildFileValidationNotes(warnings) {
+  const notes = {};
+  for (const warning of warnings || []) {
+    const code = String(warning?.code ?? '');
+    const file = WARNING_SOURCE_FILES[warning?.source];
+    if (!file || !isFileValidationWarning(warning) || code.endsWith('-file-invalid')) {
+      continue;
+    }
+    let text = FILE_SKIPPED_NOTES[code];
+    if (!text) {
+      const message = String(warning?.message ?? '');
+      const prefix = `${warning?.path || file}: `;
+      text = message.startsWith(prefix) ? message.slice(prefix.length) : message;
+    }
+    if (text) {
+      notes[file] = [...(notes[file] || []), text];
+    }
+  }
+  return notes;
+}
+
 function formatWarningList(warnings) {
   const groups = new Map();
 
@@ -447,7 +495,11 @@ export default function App() {
   const normalizedMetadata = useMemo(() => normalizeMetadata(normalizedForm), [normalizedForm]);
   const validationErrors = useMemo(() => validateMetadata(normalizedForm, typeOptions), [normalizedForm]);
   const warningDisplayList = useMemo(
-    () => formatWarningList(importStatus.warnings),
+    () => formatWarningList(importStatus.warnings.filter((warning) => !isFileValidationWarning(warning))),
+    [importStatus.warnings],
+  );
+  const fileValidationNotes = useMemo(
+    () => buildFileValidationNotes(importStatus.warnings),
     [importStatus.warnings],
   );
   const healthPassChecks = useMemo(
@@ -475,6 +527,13 @@ export default function App() {
       ? importStatus.review.findings.filter((finding) => finding.category === 'file-state' || finding.category === 'schema')
       : []),
     [importStatus.review],
+  );
+  // Generator page pointers for missing or invalid metadata files.
+  const fileProblemNotices = useMemo(
+    () => fileStateFindings
+      .filter((finding) => (finding.status === 'missing' || finding.status === 'invalid') && finding.file)
+      .map((finding) => `${finding.file} is ${finding.status}`),
+    [fileStateFindings],
   );
   // Heading suffix for "File and schema validation": problems first, otherwise the all-clear message.
   const fileValidationStatus = useMemo(() => {
@@ -1305,7 +1364,7 @@ export default function App() {
                 Open Full Citation Review
               </button>
             </div>
-            {(importStatus.errors.length > 0 || importStatus.warnings.length > 0) && (
+            {(importStatus.errors.length > 0 || warningDisplayList.length > 0 || fileProblemNotices.length > 0) && (
               <div className="import-feedback">
                 {importStatus.errors.length > 0 && (
                   <div className="feedback-block feedback-error">
@@ -1317,10 +1376,19 @@ export default function App() {
                     </ul>
                   </div>
                 )}
-                {importStatus.warnings.length > 0 && (
+                {(warningDisplayList.length > 0 || fileProblemNotices.length > 0) && (
                   <div className="feedback-block feedback-warning">
                     <strong>Import warnings</strong>
                     <ul>
+                      {fileProblemNotices.map((notice) => (
+                        <li key={`generator-file-${notice}`}>
+                          {notice} —{' '}
+                          <button type="button" className="jump-link" onClick={() => setActivePage('review')}>
+                            see Full Citation Review
+                          </button>
+                          .
+                        </li>
+                      ))}
                       {warningDisplayList.map((message, index) => (
                         <li key={`generator-warning-${index}`}>{message}</li>
                       ))}
@@ -1369,7 +1437,7 @@ export default function App() {
                   </ul>
                 </div>
               )}
-              {importStatus.warnings.length > 0 && (
+              {warningDisplayList.length > 0 && (
                 <div className="feedback-block feedback-warning">
                   <strong>Import warnings</strong>
                   <ul>
@@ -1390,15 +1458,31 @@ export default function App() {
                     <ul>
                       {fileStateFindings.map((finding, index) => {
                         const comparisonTarget = comparisonFileTargets[finding.file];
+                        const errorDetails = (Array.isArray(finding.details) ? finding.details : [])
+                          .map((detail) => String(detail ?? '').trim().replace(/\.$/, ''))
+                          .filter(Boolean);
+                        // With itemized errors, show just "is invalid" on the main line.
+                        const fullText = stripLeadingFileName(finding.message, finding.file);
+                        const summaryText = (errorDetails.length > 0 ? fullText.replace(/:.*$/, '') : fullText).replace(/\.$/, '');
+                        const notes = fileValidationNotes[finding.file] || [];
                         return (
                           <li key={`file-finding-${finding.id || index}`}>
                             [{formatReviewStatus(finding.status)} | {formatReviewAction(finding.action)}]
-                            {finding.file ? ` ${finding.file}:` : ''} {stripLeadingFileName(finding.message, finding.file)}
+                            {finding.file ? ` ${finding.file}:` : ''} {summaryText}
+                            {errorDetails.length > 0 || notes.length > 0 ? (
+                              <ul className="file-validation-notes">
+                                {errorDetails.map((detail, detailIndex) => (
+                                  <li key={`file-error-${finding.file}-${detailIndex}`}>{detail}</li>
+                                ))}
+                                {notes.map((note, noteIndex) => (
+                                  <li key={`file-note-${finding.file}-${noteIndex}`}>{note}</li>
+                                ))}
+                              </ul>
+                            ) : null}
                             {comparisonTarget ? (
-                              <>
-                                {' '}
+                              <div className="file-validation-link">
                                 {renderJumpLabel('Field-by-Field Comparison', comparisonTarget, true)}
-                              </>
+                              </div>
                             ) : null}
                           </li>
                         );

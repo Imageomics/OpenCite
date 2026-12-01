@@ -8,6 +8,7 @@ function createFinding({
   message,
   recommendation,
   action,
+  details = [],
 }) {
   return {
     id,
@@ -19,6 +20,8 @@ function createFinding({
     message,
     recommendation,
     action,
+    // Individual validation errors, so the UI can list them instead of parsing `message`.
+    details,
   };
 }
 
@@ -125,6 +128,7 @@ function ruleCitationFileState(context) {
       message: `CITATION.cff is invalid: ${(citation.errors || []).join(' | ')}`,
       recommendation: 'Fix validation errors first; regenerate file if many fields are broken.',
       action: 'regenerate-file',
+      details: [...(citation.errors || [])],
     });
   }
 
@@ -168,6 +172,7 @@ function ruleZenodoFileState(context) {
       message: `.zenodo.json is invalid: ${(zenodo.errors || []).join(' | ')}`,
       recommendation: 'Fix validation errors first; regenerate file if many fields are broken.',
       action: 'regenerate-file',
+      details: [...(zenodo.errors || [])],
     });
   }
 
