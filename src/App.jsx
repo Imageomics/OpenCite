@@ -478,6 +478,9 @@ export default function App() {
     () => buildImportReviewSummary(importStatus),
     [importStatus],
   );
+  const orcidActionsDisabled = importStatus.loading
+    || Object.values(orcidSuggestions).some((suggestion) => suggestion?.loading)
+    || Object.values(affiliationLookupStatus).some((status) => status?.loading);
 
   const citationPreview = useMemo(() => toCitationCff(normalizedMetadata), [normalizedMetadata]);
   const zenodoPreview = useMemo(() => toZenodoJson(normalizedMetadata), [normalizedMetadata]);
@@ -956,12 +959,11 @@ export default function App() {
 
   function mergeDuplicateAuthors(authors = form.authors, suggestions = orcidSuggestions) {
     const merged = mergeAuthorsByOrcid(authors);
-    if (!merged.mergedCount) return;
-    if (orcidLookupRef.current.enabled) {
-      orcidLookupRef.current.setEnabled(false);
-      orcidLookupRef.current.setEnabled(true);
-      setAffiliationLookupStatus({});
+    if (!merged.mergedCount) {
+      setAuthorMergeNotice('Authors sharing an ORCID have conflicting details; review them manually before merging.');
+      return;
     }
+    setAffiliationLookupStatus({});
     setForm((current) => ({ ...current, authors: merged.authors }));
     setOrcidSuggestions(remapAuthorSuggestions(suggestions, merged.keptIndexes));
     setTouchedFields((current) => remapAuthorTouchedFields(current, merged.keptIndexes));
@@ -985,9 +987,7 @@ export default function App() {
       },
     };
     const merged = mergeAuthorsByOrcid(authors);
-    if (merged.mergedCount && orcidLookupRef.current.enabled) {
-      orcidLookupRef.current.setEnabled(false);
-      orcidLookupRef.current.setEnabled(true);
+    if (merged.mergedCount) {
       setAffiliationLookupStatus({});
     }
     setForm((current) => ({ ...current, authors: merged.authors }));
@@ -1528,6 +1528,7 @@ export default function App() {
               errors={validationErrors}
               touchedFields={touchedFields}
               importedMetadataAvailable={hasImportedMetadata}
+              orcidActionsDisabled={orcidActionsDisabled}
               orcidSuggestions={orcidSuggestions}
               orcidAffiliations={orcidAffiliations}
               affiliationLookupStatus={affiliationLookupStatus}

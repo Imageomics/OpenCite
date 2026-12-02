@@ -996,7 +996,7 @@ test('importGithubMetadata includes contributor authors in addition to citation 
   }
 });
 
-test('importGithubMetadata ignores username-like contributors when no real profile name is available', async () => {
+test('importGithubMetadata preserves ORCIDs when contributors have no real profile name', async () => {
   const originalFetch = globalThis.fetch;
 
   globalThis.fetch = async (url) => {
@@ -1049,6 +1049,7 @@ test('importGithubMetadata ignores username-like contributors when no real profi
         login: 'jane-doe-42',
         type: 'User',
         name: '',
+        blog: 'https://orcid.org/0000-0002-1825-0097',
         html_url: 'https://github.com/jane-doe-42',
       });
     }
@@ -1076,7 +1077,10 @@ test('importGithubMetadata ignores username-like contributors when no real profi
 
     assert.equal(result.errors.length, 0);
     assert.equal(result.metadata.authors.some((author) => /jane|doe/i.test(author.givenNames ?? '') || /jane|doe/i.test(author.familyNames ?? '')), false);
-    assert.equal(result.metadata.authors.length, 0);
+    assert.equal(result.metadata.authors.length, 1);
+    assert.equal(result.metadata.authors[0].givenNames, '');
+    assert.equal(result.metadata.authors[0].familyNames, '');
+    assert.equal(result.metadata.authors[0].orcid, 'https://orcid.org/0000-0002-1825-0097');
     assert.equal(result.warnings.some((warning) => warning.code === 'contributor-names-unavailable'), true);
   } finally {
     globalThis.fetch = originalFetch;

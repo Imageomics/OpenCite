@@ -77,12 +77,29 @@ test('release tags default to v plus the version and detect mismatches', () => {
   });
 });
 
-test('validateMetadata does not reject namesakes without matching ORCIDs', () => {
+test('validateMetadata blocks exact duplicate author names without distinct ORCIDs', () => {
   const form = createBaseForm();
+  form.authors[0].orcid = '';
   form.authors.push({
     givenNames: 'jane',
     familyNames: 'doe',
     orcid: '',
+    affiliation: '',
+  });
+
+  const normalized = normalizeFormInput(form);
+  const errors = validateMetadata(normalized, typeOptions);
+
+  assert.match(String(errors.authors ?? ''), /Duplicate author entries found/i);
+  assert.match(String(errors.authors ?? ''), /1, 2/);
+});
+
+test('validateMetadata accepts exact namesakes with distinct valid ORCIDs', () => {
+  const form = createBaseForm();
+  form.authors.push({
+    givenNames: 'jane',
+    familyNames: 'doe',
+    orcid: '0000-0003-0583-8585',
     affiliation: '',
   });
 

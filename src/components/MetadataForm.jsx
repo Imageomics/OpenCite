@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { normalizeOrcid } from '../utils/orcid.js';
 import { releaseTagMatchesVersion } from '../metadata/releaseTag.js';
 import { findPossibleAuthorDuplicates } from '../utils/authorDuplicates.js';
@@ -47,6 +47,7 @@ export function MetadataForm({
   errors = {},
   touchedFields = {},
   importedMetadataAvailable = false,
+  orcidActionsDisabled = false,
   orcidSuggestions = {},
   orcidAffiliations = {},
   affiliationLookupStatus = {},
@@ -70,7 +71,10 @@ export function MetadataForm({
   const [expandedAuthors, setExpandedAuthors] = useState({});
 
   const totalAuthors = Array.isArray(form.authors) ? form.authors.length : 0;
-  const possibleDuplicates = findPossibleAuthorDuplicates(form.authors ?? []);
+  const possibleDuplicates = useMemo(
+    () => findPossibleAuthorDuplicates(form.authors ?? []),
+    [form.authors],
+  );
   const visibleAuthorCount = showAllAuthors ? totalAuthors : Math.min(totalAuthors, AUTHORS_VISIBLE_BY_DEFAULT);
   const hiddenAuthorCount = Math.max(0, totalAuthors - visibleAuthorCount);
   const hasTouchedField = (field) => Boolean(touchedFields[field]);
@@ -145,6 +149,16 @@ export function MetadataForm({
                 </li>
               ))}
             </ul>
+            {possibleDuplicates.some(({ sameOrcid }) => sameOrcid) && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={orcidActionsDisabled}
+                onClick={() => mergeDuplicateAuthors?.()}
+              >
+                Merge authors with matching ORCIDs
+              </button>
+            )}
           </div>
         )}
         <div className={`authors-field full-width ${shouldShowFieldError('authors') ? 'field-error' : ''}`}>
@@ -192,19 +206,16 @@ export function MetadataForm({
                       <input
                         value={author.givenNames}
                         onChange={(event) => updateAuthorField(index, 'givenNames', event.target.value)}
-                        onBlur={() => mergeDuplicateAuthors?.()}
                         placeholder="Given names"
                       />
                       <input
                         value={author.familyNames}
                         onChange={(event) => updateAuthorField(index, 'familyNames', event.target.value)}
-                        onBlur={() => mergeDuplicateAuthors?.()}
                         placeholder="Family names"
                       />
                       <input
                         value={author.orcid}
                         onChange={(event) => updateAuthorField(index, 'orcid', event.target.value)}
-                        onBlur={() => mergeDuplicateAuthors?.()}
                         placeholder="ORCID (optional)"
                         className={shouldShowAuthorFieldError(index, 'orcid') ? 'input-error' : ''}
                         aria-invalid={Boolean(shouldShowAuthorFieldError(index, 'orcid'))}
@@ -227,6 +238,7 @@ export function MetadataForm({
                                 key={`${candidate.orcid}-${candidate.label}`}
                                 type="button"
                                 className="secondary orcid-suggestion"
+                                disabled={orcidActionsDisabled}
                                 onClick={() => applySuggestedOrcid(index, candidate)}
                               >
                                 <span>{candidate.label}</span>
@@ -244,7 +256,6 @@ export function MetadataForm({
                       <input
                         value={author.affiliation}
                         onChange={(event) => updateAuthorField(index, 'affiliation', event.target.value)}
-                        onBlur={() => mergeDuplicateAuthors?.()}
                         placeholder="Affiliation (optional)"
                       />
                       {!String(author.affiliation ?? '').trim() && String(author.orcid ?? '').trim() && affiliationOptions.length === 0 && (
@@ -273,7 +284,7 @@ export function MetadataForm({
                           type="button"
                           className="secondary icon-button"
                           onClick={() => reorderAuthor(index, -1)}
-                          disabled={index === 0}
+                          disabled={orcidActionsDisabled || index === 0}
                           aria-label={`Move author ${index + 1} up`}
                           title="Move up"
                         >
@@ -283,13 +294,13 @@ export function MetadataForm({
                           type="button"
                           className="secondary icon-button"
                           onClick={() => reorderAuthor(index, 1)}
-                          disabled={index === form.authors.length - 1}
+                          disabled={orcidActionsDisabled || index === form.authors.length - 1}
                           aria-label={`Move author ${index + 1} down`}
                           title="Move down"
                         >
                           ↓
                         </button>
-                        <button type="button" className="secondary" onClick={() => removeAuthor(index)}>
+                        <button type="button" className="secondary" onClick={() => removeAuthor(index)} disabled={orcidActionsDisabled}>
                           Remove author
                         </button>
                       </div>

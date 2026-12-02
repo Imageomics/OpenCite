@@ -9,8 +9,7 @@ function warning(code, message) {
   return { kind: 'warning', source: 'github-cache', code, message };
 }
 
-async function cacheKey(repoUrl, authToken, options) {
-  const { owner, repo } = parseGithubUrl(repoUrl);
+async function cacheKey({ owner, repo }, authToken, options) {
   const { authToken: ignoredToken, ...importSettings } = options;
   let identity = 'anonymous';
   if (authToken) {
@@ -40,30 +39,69 @@ export async function importCachedGithubMetadata(repoUrl, options = {}, {
   try {
     storage = globalThis.sessionStorage;
     if (!storage) throw new Error('Session storage is unavailable.');
-    key = await cacheKey(repoUrl, resolveGithubToken(options), options);
-    const stored = storage.getItem(key);
-    if (stored) {
-      const entry = JSON.parse(stored);
-      if (!Number.isFinite(entry?.timestamp)
-        || !entry?.result?.metadata
-        || !Array.isArray(entry.result.warnings)
-        || !Array.isArray(entry.result.errors)
-        || entry.result.errors.length > 0) {
-        throw new Error('The saved import is invalid.');
-      }
-      const age = now - entry.timestamp;
-      if (age >= 0 && age <= MAX_AGE_MS) {
-        cached = entry;
-      } else {
-        storage.removeItem(key);
-      }
-    }
   } catch (error) {
     cacheWarning = warning(
       'github-cache-unavailable',
       `GitHub import caching is unavailable: ${error instanceof Error ? error.message : String(error)}`,
     );
     storage = null;
+  }
+
+  if (storage) {
+    let repository;
+    try {
+      repository = parseGithubUrl(repoUrl);
+    } catch {
+      storage = null;
+    }
+
+    if (storage && repository) {
+      try {
+        key = await cacheKey(repository, resolveGithubToken(options), options);
+      } catch (error) {
+        storage = null;
+        if (!(error instanceof Error && error.message === 'Secure token fingerprinting is unavailable.')) {
+          cacheWarning = warning(
+            'github-cache-unavailable',
+            `GitHub import caching is unavailable: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+    }
+  }
+
+  if (storage && key) {
+    try {
+      const stored = storage.getItem(key);
+      if (stored) {
+        let entry;
+        try {
+          entry = JSON.parse(stored);
+        } catch {
+          entry = null;
+        }
+        if (!Number.isFinite(entry?.timestamp)
+          || !entry?.result?.metadata
+          || !Array.isArray(entry.result.warnings)
+          || !Array.isArray(entry.result.errors)
+          || entry.result.errors.length > 0) {
+          storage.removeItem(key);
+        } else {
+          const age = now - entry.timestamp;
+          if (age >= 0 && age <= MAX_AGE_MS) {
+            cached = entry;
+          } else {
+            storage.removeItem(key);
+          }
+        }
+      }
+    } catch (error) {
+      cacheWarning = warning(
+        'github-cache-unavailable',
+        `GitHub import caching is unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      storage = null;
+    }
   }
 
   if (cached && !forceRefresh && now - cached.timestamp <= FRESH_MS) {

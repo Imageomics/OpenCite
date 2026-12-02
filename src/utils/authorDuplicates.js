@@ -1,5 +1,4 @@
-import { authorsLikelyMatch } from '../services/githubImporterAuthors.js';
-import { givenNamesHavePrefix } from './authors.js';
+import { authorsLikelyMatch, givenNamesHavePrefix } from './authors.js';
 import { isValidOrcidFormat, normalizeOrcid } from './orcid.js';
 
 function validOrcid(author) {

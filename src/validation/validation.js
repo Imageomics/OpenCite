@@ -97,6 +97,7 @@ export function validateMetadata(form, typeOptions) {
   const authorOrcidErrors = {};
   const grantPattern = /^[A-Za-z0-9.-]+::[A-Za-z0-9.-]+$/;
   const duplicateAuthorRows = new Set();
+  const seenAuthorNames = new Map();
 
   if (!form.title) {
     errors.title = 'Title is required';
@@ -131,6 +132,8 @@ export function validateMetadata(form, typeOptions) {
 
   authors.forEach((author, index) => {
     const orcidKey = String(author?.orcid ?? '').trim().toLowerCase();
+    const givenNames = String(author?.givenNames ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const familyNames = String(author?.familyNames ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
     if (orcidKey) {
       const firstRow = seenOrcidRows.get(orcidKey);
@@ -139,6 +142,25 @@ export function validateMetadata(form, typeOptions) {
         duplicateAuthorRows.add(index + 1);
       } else {
         seenOrcidRows.set(orcidKey, index);
+      }
+    }
+
+    if (givenNames && familyNames) {
+      const nameKey = `${givenNames}|${familyNames}`;
+      const firstIndex = seenAuthorNames.get(nameKey);
+      if (firstIndex !== undefined) {
+        const firstOrcid = normalizeOrcid(authors[firstIndex]?.orcid ?? '');
+        const currentOrcid = normalizeOrcid(author?.orcid ?? '');
+        const hasDistinctValidOrcids = Boolean(firstOrcid && currentOrcid)
+          && isValidOrcidFormat(firstOrcid)
+          && isValidOrcidFormat(currentOrcid)
+          && firstOrcid !== currentOrcid;
+        if (!hasDistinctValidOrcids) {
+          duplicateAuthorRows.add(firstIndex + 1);
+          duplicateAuthorRows.add(index + 1);
+        }
+      } else {
+        seenAuthorNames.set(nameKey, index);
       }
     }
 

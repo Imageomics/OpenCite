@@ -121,3 +121,62 @@ test('does not cache incomplete imports and reports unavailable storage', async 
     storage.restore();
   }
 });
+
+test('removes a corrupt cache entry before saving a fresh import', async () => {
+  const storage = useStorage();
+  try {
+    await importCachedGithubMetadata(repo, {}, { importer: async () => ok('Previous'), now: 1_000 });
+    const [key] = storage.entries.keys();
+    storage.entries.set(key, '{invalid JSON');
+
+    const result = await importCachedGithubMetadata(repo, {}, {
+      importer: async () => ok('Fresh'),
+      now: 2_000,
+    });
+
+    assert.equal(result.metadata.title, 'Fresh');
+    assert.equal(result.warnings.some((item) => item.code === 'github-cache-unavailable'), false);
+    assert.equal(JSON.parse(storage.entries.get(key)).result.metadata.title, 'Fresh');
+  } finally {
+    storage.restore();
+  }
+});
+
+test('does not add cache warnings for invalid repository URLs', async () => {
+  const storage = useStorage();
+  try {
+    const result = await importCachedGithubMetadata('not-a-github-url', {}, {
+      importer: async () => ({
+        metadata: {},
+        warnings: [],
+        errors: [{ code: 'invalid-repository-url', message: 'Invalid GitHub repository URL.' }],
+      }),
+    });
+
+    assert.equal(result.errors[0].code, 'invalid-repository-url');
+    assert.equal(result.warnings.some((item) => item.code === 'github-cache-unavailable'), false);
+  } finally {
+    storage.restore();
+  }
+});
+
+test('skips token-scoped caching without secure token fingerprinting', async () => {
+  const storage = useStorage();
+  const originalCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  try {
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {} });
+
+    const result = await importCachedGithubMetadata(repo, { authToken: 'example-token' }, {
+      importer: async () => ok('Fresh'),
+      now: 1_000,
+    });
+
+    assert.equal(result.metadata.title, 'Fresh');
+    assert.equal(result.warnings.some((item) => item.code === 'github-cache-unavailable'), false);
+    assert.equal(storage.entries.size, 0);
+  } finally {
+    if (originalCrypto) Object.defineProperty(globalThis, 'crypto', originalCrypto);
+    else delete globalThis.crypto;
+    storage.restore();
+  }
+});

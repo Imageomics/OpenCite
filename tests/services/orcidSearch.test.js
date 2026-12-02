@@ -106,6 +106,17 @@ test('middle-name variants are discoverable but never automatically selected', a
   }
 });
 
+test('a unique exact match is not blocked by non-exact prefix candidates', () => {
+  const author = { givenNames: 'Sam', familyNames: 'Lee' };
+  const exactMatch = { givenNames: 'Sam', familyNames: 'Lee', orcid: 'exact' };
+  const prefixMatches = [
+    { givenNames: 'Samuel', familyNames: 'Lee', orcid: 'samuel' },
+    { givenNames: 'Samantha', familyNames: 'Lee', orcid: 'samantha' },
+  ];
+
+  assert.equal(pickPreferredOrcidCandidate(author, [exactMatch, ...prefixMatches]), exactMatch);
+});
+
 test('short given names find and rank longer names with matching affiliations', async () => {
   const originalFetch = globalThis.fetch;
   let query;
@@ -369,6 +380,47 @@ test('does not auto-select when search results are incomplete', async () => {
     assert.equal(result.suggestions.length, 1);
     assert.equal(result.preferred, null);
     assert.equal(result.incomplete, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('uses a complete exact-name search to auto-select when a prefix query exceeds the result cap', async () => {
+  const originalFetch = globalThis.fetch;
+  const exactCandidate = {
+    'orcid-id': '0000-0003-0583-8585',
+    'given-names': 'John',
+    'family-names': 'Smith',
+  };
+  const queries = [];
+  globalThis.fetch = async (url) => {
+    const query = new URL(url).searchParams.get('q');
+    queries.push(query);
+    if (query.includes('given-names:John*')) {
+      return {
+        ok: true,
+        json: async () => ({
+          'num-found': 1200,
+          'expanded-result': [
+            exactCandidate,
+            { 'orcid-id': 'prefix', 'given-names': 'Johnny', 'family-names': 'Smith' },
+          ],
+        }),
+      };
+    }
+
+    return {
+      ok: true,
+      json: async () => ({ 'num-found': 1, 'expanded-result': [exactCandidate] }),
+    };
+  };
+
+  try {
+    const result = await searchOrcidCandidates({ givenNames: 'John', familyNames: 'Smith' });
+
+    assert.equal(queries.length, 2);
+    assert.equal(result.incomplete, true);
+    assert.equal(result.preferred?.orcid, 'https://orcid.org/0000-0003-0583-8585');
   } finally {
     globalThis.fetch = originalFetch;
   }

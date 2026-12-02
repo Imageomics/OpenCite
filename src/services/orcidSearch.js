@@ -8,13 +8,13 @@ function quoteQueryValue(value) {
 // Affiliation is intentionally not part of the query: GitHub "Company" values
 // (e.g. "@Imageomics, @ABC") rarely match ORCID org names, and requiring a
 // match hides valid results. It is only used to rank and disambiguate.
-export function buildOrcidQuery({ givenNames, familyNames }) {
+function buildOrcidQueryForAuthor({ givenNames, familyNames }, allowPrefix) {
   const parts = [];
   const given = String(givenNames ?? '').trim().split(/\s+/)[0];
   const family = String(familyNames ?? '').trim();
 
   if (given) {
-    const searchablePrefix = /^[A-Za-z]{3,5}$/.test(given);
+    const searchablePrefix = allowPrefix && /^[A-Za-z]{3,5}$/.test(given);
     parts.push(`given-names:${searchablePrefix ? `${given}*` : quoteQueryValue(given)}`);
   }
 
@@ -27,6 +27,10 @@ export function buildOrcidQuery({ givenNames, familyNames }) {
     return primaryQuery;
   }
   return `(${primaryQuery}) OR (other-names:${quoteQueryValue(given)} AND other-names:${quoteQueryValue(family)})`;
+}
+
+export function buildOrcidQuery(author) {
+  return buildOrcidQueryForAuthor(author, true);
 }
 
 function normalizeCandidate(result) {
@@ -245,7 +249,22 @@ export function pickPreferredOrcidCandidate(author, candidates) {
     return normalizeName(candidate.givenNames) === given && normalizeName(candidate.familyNames) === family;
   });
 
-  if (candidates.some((candidate) => namesMayMatch(author, candidate) && !exactNameMatches.includes(candidate))) {
+  const ambiguousNameMatches = candidates.some((candidate) => {
+    if (exactNameMatches.includes(candidate)) {
+      return false;
+    }
+
+    const candidateGiven = normalizeName(candidate.givenNames);
+    const candidateFamily = normalizeName(candidate.familyNames);
+    const sameGivenWithMiddleName = candidateGiven.split(' ')[0] === given && candidateFamily === family;
+    const matchingOtherName = (candidate.otherNames ?? []).some((name) => {
+      const normalized = normalizeName(name);
+      return normalized.startsWith(`${given} `) && normalized.endsWith(` ${family}`);
+    });
+
+    return sameGivenWithMiddleName || matchingOtherName;
+  });
+  if (ambiguousNameMatches) {
     return null;
   }
 
@@ -298,9 +317,24 @@ export async function searchOrcidCandidates(author, { signal } = {}) {
   const { results, total } = await fetchExpandedSearch(query, 1000, signal);
   const candidates = results.map((result) => normalizeCandidate(result)).filter(Boolean);
   const incomplete = results.length < total || candidates.length < results.length;
+  let preferred = incomplete ? null : pickPreferredOrcidCandidate(author, candidates);
+
+  if (incomplete) {
+    const exactQuery = buildOrcidQueryForAuthor(author, false);
+    if (exactQuery !== query) {
+      const exactResults = await fetchExpandedSearch(exactQuery, 1000, signal);
+      const exactCandidates = exactResults.results.map((result) => normalizeCandidate(result)).filter(Boolean);
+      const exactIncomplete = exactResults.results.length < exactResults.total
+        || exactCandidates.length < exactResults.results.length;
+      if (!exactIncomplete) {
+        preferred = pickPreferredOrcidCandidate(author, exactCandidates);
+      }
+    }
+  }
+
   return {
     suggestions: rankCandidates(candidates, author).slice(0, 5),
-    preferred: incomplete ? null : pickPreferredOrcidCandidate(author, candidates),
+    preferred,
     incomplete,
   };
 }
