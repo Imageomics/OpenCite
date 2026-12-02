@@ -1,5 +1,91 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { normalizeOrcid } from '../utils/orcid.js';
 import { releaseTagMatchesVersion } from '../metadata/releaseTag.js';
+import { existingAuthorOrcidSuggestions, findOrcidMergeConflicts, findPossibleAuthorDuplicates } from '../utils/authorDuplicates.js';
+
+const authorFieldLabels = {
+  givenNames: 'Given names',
+  familyNames: 'Family names',
+  affiliation: 'Affiliation',
+};
+
+function OrcidMergeControls({ conflicts, disabled, onMerge }) {
+  const [choices, setChoices] = useState({});
+  const complete = conflicts.every(({ orcid, fields }) => (
+    Object.entries(fields).every(([field, options]) => (
+      options.some(({ value }) => value === choices[orcid]?.[field])
+    ))
+  ));
+
+  return (
+    <>
+      {conflicts.map(({ orcid, indexes, fields }) => (
+        <fieldset key={orcid}>
+          <legend>Choose details for rows {indexes.map((index) => index + 1).join(', ')} (ORCID: {orcid})</legend>
+          {Object.entries(fields).map(([field, options]) => (
+            <label key={field}>
+              <span>{authorFieldLabels[field]}</span>
+              <select
+                value={choices[orcid]?.[field] ?? ''}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setChoices((current) => ({
+                    ...current,
+                    [orcid]: { ...current[orcid], [field]: value },
+                  }));
+                }}
+              >
+                <option value="">Choose a value</option>
+                {options.map(({ value, index }) => (
+                  <option key={index} value={value}>Row {index + 1}: {value}</option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </fieldset>
+      ))}
+      <button type="button" className="secondary" disabled={disabled || !complete} onClick={() => onMerge(choices)}>
+        Merge authors with matching ORCIDs
+      </button>
+    </>
+  );
+}
+
+function OrcidAffiliationPicker({ options, name, onApply }) {
+  const [selected, setSelected] = useState([]);
+  const uniqueOptions = [...new Set(options)];
+  const selectedOptions = uniqueOptions.filter((option) => selected.includes(option));
+
+  function toggle(option, checked) {
+    setSelected((current) => checked
+      ? [...current, option]
+      : current.filter((value) => value !== option));
+  }
+
+  return (
+    <fieldset className="orcid-affiliation-options">
+      <legend>Choose ORCID affiliations for {name} (optional)</legend>
+      {uniqueOptions.map((option) => (
+        <label key={option} className="orcid-affiliation-option">
+          <input
+            type="checkbox"
+            checked={selected.includes(option)}
+            onChange={(event) => toggle(option, event.target.checked)}
+          />
+          <span>{option}</span>
+        </label>
+      ))}
+      <button
+        type="button"
+        className="secondary"
+        disabled={selectedOptions.length === 0}
+        onClick={() => onApply(selectedOptions.join('; '))}
+      >
+        Use selected affiliations
+      </button>
+    </fieldset>
+  );
+}
 
 export function MetadataForm({
   form,
@@ -10,12 +96,20 @@ export function MetadataForm({
   touchedFields = {},
   formRef,
   importedMetadataAvailable = false,
+  orcidActionsDisabled = false,
   orcidSuggestions = {},
+  orcidAffiliations = {},
+  affiliationLookupStatus = {},
+  orcidLookupEnabled,
+  changeOrcidLookup,
   updateField,
   appendGrantSuggestion,
   appendAllGrantSuggestions,
   updateAuthorField,
+  mergeDuplicateAuthors,
+  authorMergeNotice,
   suggestOrcid,
+  suggestAffiliations,
   applySuggestedOrcid,
   reorderAuthor,
   addAuthor,
@@ -26,6 +120,14 @@ export function MetadataForm({
   const [expandedAuthors, setExpandedAuthors] = useState({});
 
   const totalAuthors = Array.isArray(form.authors) ? form.authors.length : 0;
+  const possibleDuplicates = useMemo(
+    () => findPossibleAuthorDuplicates(form.authors ?? []),
+    [form.authors],
+  );
+  const orcidMergeConflicts = useMemo(
+    () => findOrcidMergeConflicts(form.authors ?? []),
+    [form.authors],
+  );
   const visibleAuthorCount = showAllAuthors ? totalAuthors : Math.min(totalAuthors, AUTHORS_VISIBLE_BY_DEFAULT);
   const hiddenAuthorCount = Math.max(0, totalAuthors - visibleAuthorCount);
   const hasTouchedField = (field) => Boolean(touchedFields[field]);
@@ -90,7 +192,34 @@ export function MetadataForm({
           <h3 id="section-authors-title">Author list and ORCID</h3>
           <p className="section-lede">Add authors in publication order, then enrich with ORCID and affiliation.</p>
         </header>
-        <label className={`full-width ${shouldShowFieldError('authors') ? 'field-error' : ''}`}>
+        <label className="orcid-lookup-toggle">
+          <input type="checkbox" checked={orcidLookupEnabled} onChange={changeOrcidLookup} />
+          <span>Enable ORCID lookup for imports and suggestions</span>
+        </label>
+        {authorMergeNotice && <p className="import-note" role="status">{authorMergeNotice}</p>}
+        {possibleDuplicates.length > 0 && (
+          <div className="export-notice export-notice-warning" role="status">
+            <strong>Review possible duplicate authors</strong>
+            <ul>
+              {possibleDuplicates.map(({ left, right, sameOrcid }) => (
+                <li key={`${left}-${right}`}>
+                  Rows {left + 1} and {right + 1}: {sameOrcid
+                    ? 'the ORCID matches; review the author details.'
+                    : 'the names may refer to the same person, including a possible middle-name difference.'}
+                </li>
+              ))}
+            </ul>
+            {possibleDuplicates.some(({ sameOrcid }) => sameOrcid) && (
+              <OrcidMergeControls
+                key={JSON.stringify(form.authors)}
+                conflicts={orcidMergeConflicts}
+                disabled={orcidActionsDisabled}
+                onMerge={mergeDuplicateAuthors}
+              />
+            )}
+          </div>
+        )}
+        <div className={`authors-field full-width ${shouldShowFieldError('authors') ? 'field-error' : ''}`}>
           <span>Authors*</span>
           {totalAuthors > AUTHORS_VISIBLE_BY_DEFAULT && (
             <div className="authors-toolbar">
@@ -110,6 +239,16 @@ export function MetadataForm({
             {form.authors.slice(0, visibleAuthorCount).map((author, index) => {
               const displayName = [author.givenNames, author.familyNames].filter(Boolean).join(' ').trim() || `Author ${index + 1}`;
               const hasOrcidError = shouldShowAuthorFieldError(index, 'orcid');
+              const affiliationOptions = orcidAffiliations[normalizeOrcid(author.orcid)] ?? [];
+              const affiliationStatus = affiliationLookupStatus[normalizeOrcid(author.orcid)];
+              const existingSuggestions = existingAuthorOrcidSuggestions(form.authors, index, possibleDuplicates);
+              const existingOrcids = new Set(existingSuggestions.map((candidate) => candidate.orcid.toLowerCase()));
+              const candidateSuggestions = [
+                ...existingSuggestions,
+                ...(orcidSuggestions[index]?.suggestions ?? []).filter((candidate) => (
+                  !existingOrcids.has(normalizeOrcid(candidate.orcid).toLowerCase())
+                )),
+              ];
               const shouldExpandByDefault = showAllAuthors || index < AUTHORS_VISIBLE_BY_DEFAULT || hasOrcidError;
               const isExpanded = Object.prototype.hasOwnProperty.call(expandedAuthors, index)
                 ? expandedAuthors[index]
@@ -153,21 +292,29 @@ export function MetadataForm({
                           type="button"
                           className="secondary"
                           onClick={() => suggestOrcid(index)}
-                          disabled={orcidSuggestions[index]?.loading}
+                          disabled={!orcidLookupEnabled || orcidSuggestions[index]?.loading}
                         >
                           {orcidSuggestions[index]?.loading ? 'Searching…' : 'Suggest ORCID'}
                         </button>
                         {orcidSuggestions[index]?.error ? <small className="error-text">{orcidSuggestions[index].error}</small> : null}
-                        {orcidSuggestions[index]?.suggestions?.length > 0 ? (
+                        {candidateSuggestions.length > 0 ? (
                           <div className="orcid-suggestions">
-                            {orcidSuggestions[index].suggestions.map((candidate) => (
+                            {candidateSuggestions.map((candidate) => (
                               <button
                                 key={`${candidate.orcid}-${candidate.label}`}
                                 type="button"
                                 className="secondary orcid-suggestion"
+                                disabled={orcidActionsDisabled}
                                 onClick={() => applySuggestedOrcid(index, candidate)}
                               >
-                                {candidate.label} - {candidate.orcid.replace('https://orcid.org/', '')}
+                                <span>{candidate.label}</span>
+                                {candidate.source === 'author-list' && <small>Already listed for another author; confirm this is the same person.</small>}
+                                <small>
+                                  {candidate.affiliations?.length
+                                    ? candidate.affiliations.join('; ')
+                                    : candidate.affiliation || 'No public affiliation listed'}
+                                </small>
+                                <small>ORCID: {candidate.orcid.replace('https://orcid.org/', '')}</small>
                               </button>
                             ))}
                           </div>
@@ -178,12 +325,33 @@ export function MetadataForm({
                         onChange={(event) => updateAuthorField(index, 'affiliation', event.target.value)}
                         placeholder="Affiliation (optional)"
                       />
+                      {!String(author.affiliation ?? '').trim() && String(author.orcid ?? '').trim() && affiliationOptions.length === 0 && (
+                        <div className="orcid-tools">
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => suggestAffiliations(index)}
+                            disabled={!orcidLookupEnabled || affiliationStatus?.loading}
+                          >
+                            {affiliationStatus?.loading ? 'Searching affiliations…' : 'Suggest affiliations'}
+                          </button>
+                          {affiliationStatus?.error && <small className="error-text" role="status">{affiliationStatus.error}</small>}
+                        </div>
+                      )}
+                      {!String(author.affiliation ?? '').trim() && affiliationOptions.length > 0 && (
+                        <OrcidAffiliationPicker
+                          key={`${author.id ?? displayName}:${normalizeOrcid(author.orcid)}`}
+                          options={affiliationOptions}
+                          name={displayName}
+                          onApply={(affiliations) => updateAuthorField(index, 'affiliation', affiliations)}
+                        />
+                      )}
                       <div className="author-actions">
                         <button
                           type="button"
                           className="secondary icon-button"
                           onClick={() => reorderAuthor(index, -1)}
-                          disabled={index === 0}
+                          disabled={orcidActionsDisabled || index === 0}
                           aria-label={`Move author ${index + 1} up`}
                           title="Move up"
                         >
@@ -193,13 +361,13 @@ export function MetadataForm({
                           type="button"
                           className="secondary icon-button"
                           onClick={() => reorderAuthor(index, 1)}
-                          disabled={index === form.authors.length - 1}
+                          disabled={orcidActionsDisabled || index === form.authors.length - 1}
                           aria-label={`Move author ${index + 1} down`}
                           title="Move down"
                         >
                           ↓
                         </button>
-                        <button type="button" className="secondary" onClick={() => removeAuthor(index)}>
+                        <button type="button" className="secondary" onClick={() => removeAuthor(index)} disabled={orcidActionsDisabled}>
                           Remove author
                         </button>
                       </div>
@@ -218,7 +386,7 @@ export function MetadataForm({
             Add author
           </button>
           {(hasTouchedField('authors') || importedMetadataAvailable) && errors.authors ? <small className="error-text">{errors.authors}</small> : null}
-        </label>
+        </div>
       </section>
 
       <section className="full-width form-section" aria-labelledby="section-publishing-title">

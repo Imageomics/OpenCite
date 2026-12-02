@@ -97,6 +97,7 @@ export function validateMetadata(form, typeOptions) {
   const authorOrcidErrors = {};
   const grantPattern = /^[A-Za-z0-9.-]+::[A-Za-z0-9.-]+$/;
   const duplicateAuthorRows = new Set();
+  const seenAuthorNames = new Map();
 
   if (!form.title) {
     errors.title = 'Title is required';
@@ -128,13 +129,11 @@ export function validateMetadata(form, typeOptions) {
 
   const authors = Array.isArray(form.authors) ? form.authors : [];
   const seenOrcidRows = new Map();
-  const seenNameRows = new Map();
 
   authors.forEach((author, index) => {
     const orcidKey = String(author?.orcid ?? '').trim().toLowerCase();
-    const givenName = String(author?.givenNames ?? '').trim().toLowerCase();
-    const familyName = String(author?.familyNames ?? '').trim().toLowerCase();
-    const nameKey = givenName && familyName ? `${givenName}|${familyName}` : '';
+    const givenNames = String(author?.givenNames ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const familyNames = String(author?.familyNames ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
     if (orcidKey) {
       const firstRow = seenOrcidRows.get(orcidKey);
@@ -146,13 +145,22 @@ export function validateMetadata(form, typeOptions) {
       }
     }
 
-    if (nameKey) {
-      const firstRow = seenNameRows.get(nameKey);
-      if (firstRow !== undefined) {
-        duplicateAuthorRows.add(firstRow + 1);
-        duplicateAuthorRows.add(index + 1);
+    if (givenNames && familyNames) {
+      const nameKey = `${givenNames}|${familyNames}`;
+      const firstIndex = seenAuthorNames.get(nameKey);
+      if (firstIndex !== undefined) {
+        const firstOrcid = normalizeOrcid(authors[firstIndex]?.orcid ?? '');
+        const currentOrcid = normalizeOrcid(author?.orcid ?? '');
+        const hasDistinctValidOrcids = Boolean(firstOrcid && currentOrcid)
+          && isValidOrcidFormat(firstOrcid)
+          && isValidOrcidFormat(currentOrcid)
+          && firstOrcid !== currentOrcid;
+        if (!hasDistinctValidOrcids) {
+          duplicateAuthorRows.add(firstIndex + 1);
+          duplicateAuthorRows.add(index + 1);
+        }
       } else {
-        seenNameRows.set(nameKey, index);
+        seenAuthorNames.set(nameKey, index);
       }
     }
 

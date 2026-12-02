@@ -3,6 +3,9 @@ import {
   normalizeAuthor,
   normalizeAuthors,
 } from './githubImporterUtils.js';
+import { authorsLikelyMatch } from '../utils/authors.js';
+
+export { authorsLikelyMatch };
 
 function normalizeNameToken(value) {
   return cleanString(value)
@@ -12,28 +15,13 @@ function normalizeNameToken(value) {
     .trim();
 }
 
-function authorMatchMetadata(author) {
+function authorAltNameKeys(author) {
   const givenNames = normalizeNameToken(author?.givenNames ?? '');
   const familyNames = normalizeNameToken(author?.familyNames ?? '');
   const givenTokens = givenNames.split(' ').filter(Boolean);
   const familyTokens = familyNames.split(' ').filter(Boolean);
-
-  return {
-    givenNames,
-    familyNames,
-    givenFirst: givenTokens[0] ?? '',
-    givenInitials: givenTokens.map((token) => token[0]).join(''),
-    familyLast: familyTokens[familyTokens.length - 1] ?? '',
-    fullName: [givenNames, familyNames].filter(Boolean).join(' ').trim(),
-  };
-}
-
-function authorAltNameKeys(author) {
-  const metadata = authorMatchMetadata(author);
-  const givenNames = metadata.givenNames;
-  const familyNames = metadata.familyNames;
-  const givenFirst = metadata.givenFirst;
-  const familyLast = metadata.familyLast;
+  const givenFirst = givenTokens[0] ?? '';
+  const familyLast = familyTokens[familyTokens.length - 1] ?? '';
   const keys = new Set([
     `${givenNames}|${familyNames}`,
     `${givenFirst}|${familyNames}`,
@@ -44,33 +32,6 @@ function authorAltNameKeys(author) {
   keys.delete('|');
   keys.delete('');
   return [...keys].filter(Boolean);
-}
-
-export function authorsLikelyMatch(sourceAuthor, contributorAuthor) {
-  const source = authorMatchMetadata(sourceAuthor);
-  const contributor = authorMatchMetadata(contributorAuthor);
-
-  if (!source.familyLast || !contributor.familyLast || source.familyLast !== contributor.familyLast) {
-    return false;
-  }
-
-  if (source.givenNames && contributor.givenNames && source.givenNames === contributor.givenNames) {
-    return true;
-  }
-
-  if (source.givenFirst && contributor.givenFirst && source.givenFirst === contributor.givenFirst) {
-    return true;
-  }
-
-  if (source.givenInitials && contributor.givenInitials && source.givenInitials === contributor.givenInitials) {
-    return true;
-  }
-
-  if (source.fullName && contributor.fullName && source.fullName === contributor.fullName) {
-    return true;
-  }
-
-  return false;
 }
 
 export function enrichAuthorsWithContributorData(sourceAuthors, contributorAuthors) {

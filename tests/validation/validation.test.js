@@ -77,8 +77,9 @@ test('release tags default to v plus the version and detect mismatches', () => {
   });
 });
 
-test('validateMetadata flags duplicate authors by normalized name', () => {
+test('validateMetadata blocks exact duplicate author names without distinct ORCIDs', () => {
   const form = createBaseForm();
+  form.authors[0].orcid = '';
   form.authors.push({
     givenNames: 'jane',
     familyNames: 'doe',
@@ -91,6 +92,21 @@ test('validateMetadata flags duplicate authors by normalized name', () => {
 
   assert.match(String(errors.authors ?? ''), /Duplicate author entries found/i);
   assert.match(String(errors.authors ?? ''), /1, 2/);
+});
+
+test('validateMetadata accepts exact namesakes with distinct valid ORCIDs', () => {
+  const form = createBaseForm();
+  form.authors.push({
+    givenNames: 'jane',
+    familyNames: 'doe',
+    orcid: '0000-0003-0583-8585',
+    affiliation: '',
+  });
+
+  const normalized = normalizeFormInput(form);
+  const errors = validateMetadata(normalized, typeOptions);
+
+  assert.equal('authors' in errors, false);
 });
 
 test('validateMetadata flags duplicate authors by ORCID even when names differ', () => {
