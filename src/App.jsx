@@ -6,11 +6,15 @@ import { getDefaultReleaseTag } from './metadata/releaseTag.js';
 import { updateMetadataField } from './metadata/updateMetadataField.js';
 import { importCachedGithubMetadata } from './services/githubImportCache.js';
 import { createOrcidLookupController } from './services/orcidSearch.js';
+import { importGithubMetadata } from './services/githubImporter.js';
+import { pickPreferredOrcidCandidate, searchOrcidCandidates } from './services/orcidSearch.js';
+import { APP_VERSION } from './services/appVersion.js';
 import { toCitationCff } from './services/citation.js';
 import { validateCitationCffText } from './services/citationValidation.js';
 import { toZenodoJson } from './services/zenodo.js';
 import { validateZenodoJsonText } from './services/zenodoValidation.js';
 import { ZENODO_WORKFLOW_CONTENT, ZENODO_WORKFLOW_PATH } from './services/zenodoWorkflow.js';
+import { removeAuthorTouchedFields, reorderAuthorTouchedFields } from './utils/authorTouchedFields.js';
 import { hasMeaningfulMetadataValues, normalizeFormInput, validateMetadata } from './validation/validation.js';
 import { findPossibleAuthorDuplicates, mergeAuthorsByOrcid, remapAuthorSuggestions, remapAuthorTouchedFields } from './utils/authorDuplicates.js';
 import { normalizeOrcid } from './utils/orcid.js';
@@ -348,13 +352,20 @@ function downloadFile(filename, content, mimeType) {
   }, 1500);
 }
 
-function confirmMissingCitationReferences(citationText) {
-  const hasReferencesSection = /^references:\s*$/m.test(String(citationText ?? ''));
-  if (hasReferencesSection) {
+function confirmMissingZenodoReferences(zenodoText) {
+  let references = [];
+  try {
+    const parsed = JSON.parse(String(zenodoText ?? ''));
+    references = Array.isArray(parsed?.references) ? parsed.references : [];
+  } catch {
+    references = [];
+  }
+
+  if (references.length > 0) {
     return true;
   }
 
-  const message = 'CITATION.cff currently has no references section. Continue export anyway?';
+  const message = '.zenodo.json currently has no references. Continue export anyway?';
 
   if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
     return window.confirm(message);
@@ -432,15 +443,33 @@ export default function App() {
     return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   });
   const importRequestIdRef = useRef(0);
-  const orcidLookupRef = useRef(null);
-  if (!orcidLookupRef.current) {
-    orcidLookupRef.current = createOrcidLookupController();
-  }
+const orcidLookupRef = useRef(null);
+if (!orcidLookupRef.current) {
+  orcidLookupRef.current = createOrcidLookupController();
+}
+
+const metadataFormRef = useRef(null);
+const shouldFocusMetadataFormRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     window.localStorage.setItem('opencite-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (activePage !== 'generator' || !shouldFocusMetadataFormRef.current) {
+      return;
+    }
+
+    shouldFocusMetadataFormRef.current = false;
+    const target = metadataFormRef.current;
+    if (!target) {
+      return;
+    }
+
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [activePage]);
 
   function toggleTheme() {
     setTheme((current) => (current === 'light' ? 'dark' : 'light'));
@@ -542,11 +571,8 @@ export default function App() {
   }
 
   function openReviewedMetadataInGenerator() {
+    shouldFocusMetadataFormRef.current = true;
     setActivePage('generator');
-
-    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
   }
 
   function renderHealthCheckCard(check, key) {
@@ -644,6 +670,7 @@ export default function App() {
   }
 
   function removeAuthor(index) {
+    setTouchedFields((current) => removeAuthorTouchedFields(current, index));
     setForm((current) => ({
       ...current,
       authors:
@@ -671,6 +698,7 @@ export default function App() {
       return;
     }
 
+    setTouchedFields((current) => reorderAuthorTouchedFields(current, index, nextIndex));
     setForm((current) => {
       if (nextIndex < 0 || nextIndex >= current.authors.length) {
         return current;
@@ -1015,10 +1043,6 @@ export default function App() {
       return;
     }
 
-    if (!confirmMissingCitationReferences(citationPreview)) {
-      return;
-    }
-
     clearExportNotice();
     setIsDownloadingCitation(true);
     downloadCitationFile();
@@ -1039,6 +1063,10 @@ export default function App() {
         message: 'Cannot export .zenodo.json until validation issues are fixed.',
         details: zenodoValidation.errors,
       });
+      return;
+    }
+
+    if (!confirmMissingZenodoReferences(zenodoPreview)) {
       return;
     }
 
@@ -1076,7 +1104,7 @@ export default function App() {
       return;
     }
 
-    if (!confirmMissingCitationReferences(citationPreview)) {
+    if (!confirmMissingZenodoReferences(zenodoPreview)) {
       return;
     }
 
@@ -1521,6 +1549,7 @@ export default function App() {
         {activePage === 'generator' && (
           <>
             <MetadataForm
+              formRef={metadataFormRef}
               form={form}
               typeOptions={typeOptions}
               licenseOptions={licenseOptions}
@@ -1650,6 +1679,7 @@ export default function App() {
               Read the Collaborative Distributed Science Guide
             </a>
           </p>
+          <p>OpenCite version {APP_VERSION}</p>
         </footer>
       </section>
     </main>

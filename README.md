@@ -66,6 +66,9 @@ GitHub import still applies its existing author-matching rules before the form.
 Use **Enable ORCID lookup for imports and suggestions** to disable automatic
 and manual lookups. Turning it off cancels pending lookups but does not remove
 ORCIDs already entered.
+The generated `CITATION.cff` starts with a comment showing the OpenCite version,
+and the same version appears in the app footer. `.zenodo.json` is unchanged
+because JSON does not support comments.
 
 Most users should use the deployed application. Local setup is primarily for
 contributors and development/testing workflows.
@@ -115,10 +118,10 @@ During export, OpenCite validates generated `.zenodo.json` metadata. ZIP exports
 
 ### GitHub Pages deployment
 
-The `Deploy GitHub Pages` workflow runs on every push to `main` (and can be run
-manually). It installs dependencies, builds the Vite site, and publishes `dist`
-to GitHub Pages. The CI workflow runs tests and metadata
-validation. In the repository's
+The `Deploy GitHub Pages` workflow runs when a GitHub release is published. It
+checks out that release's tag, installs dependencies, builds the Vite site, and
+publishes `dist` to GitHub Pages so the deployed app matches the released
+version. The CI workflow runs tests and metadata validation. In the repository's
 **Settings > Pages**, select **GitHub Actions** as the build and deployment
 source. This replaces the previous `gh-pages` branch publishing setup; keep
 that branch until the first workflow deployment succeeds.
@@ -177,7 +180,7 @@ OpenCite validates metadata at multiple stages:
 - Grant IDs must use `<funder-code>::<grant-number>`.
 - Publication date should be a real `YYYY-MM-DD` date.
 - ORCID values are validated when provided.
-- References can be plain lines or structured key/value blocks.
+- References are plain-text citations, one per line. They are exported to `.zenodo.json` only; Zenodo does not read `CITATION.cff` references.
 
 ## Semantic Versioning
 
@@ -205,6 +208,8 @@ When preparing a release:
 OpenCite includes the GitHub release URL in `CITATION.cff` when a version and repository URL are present. The release tag defaults to `v` plus the version, and can be edited to match the exact GitHub tag. If the tag and version differ (ignoring a leading `v`), the form displays a warning; the citation keeps the version and uses the tag for GitHub release links. A commit URL (`<repo-url>/commit/<commit-hash>`) is included when a valid release commit hash is available, with an `# Update on release` reminder. GitHub import fills in the exact tag and hash when the latest release tag matches the version.
 
 Changing the version updates the default tag and clears the commit hash; a manually edited tag is preserved and checked against the new version. Changing the repository resets the tag to the version-based default and clears the hash. Changing the tag clears the hash.
+
+Generated `CITATION.cff` files start with a `# Generated with OpenCite (https://imageomics.github.io/OpenCite/) version <x.y.z>` comment. `.zenodo.json` is unchanged because JSON does not support comments.
 
 ## Grants Autofill
 
