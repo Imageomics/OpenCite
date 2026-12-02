@@ -5,10 +5,6 @@ import { normalizeMetadata } from './metadata/normalizeMetadata.js';
 import { getDefaultReleaseTag } from './metadata/releaseTag.js';
 import { updateMetadataField } from './metadata/updateMetadataField.js';
 import { importGithubMetadata } from './services/githubImporter.js';
-import {
-  removeAuthorTouchedFields,
-  reorderAuthorTouchedFields,
-} from './utils/authorTouchedFields.js';
 import { pickPreferredOrcidCandidate, searchOrcidCandidates } from './services/orcidSearch.js';
 import { APP_VERSION } from './services/appVersion.js';
 import { toCitationCff } from './services/citation.js';
