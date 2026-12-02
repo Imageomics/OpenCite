@@ -8,6 +8,7 @@ export function MetadataForm({
   grantSuggestions = [],
   errors = {},
   touchedFields = {},
+  formRef,
   importedMetadataAvailable = false,
   orcidSuggestions = {},
   updateField,
@@ -40,7 +41,14 @@ export function MetadataForm({
   }
 
   return (
-    <form className="form-grid" onSubmit={(event) => event.preventDefault()}>
+    <form
+      ref={formRef}
+      id="metadata-form"
+      className="form-grid"
+      tabIndex={-1}
+      aria-label="Metadata editor"
+      onSubmit={(event) => event.preventDefault()}
+    >
       <p className="full-width required-note">* required for valid metadata export</p>
 
       <section className="full-width form-section" aria-labelledby="section-basics-title">
