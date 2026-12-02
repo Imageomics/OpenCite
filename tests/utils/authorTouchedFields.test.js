@@ -38,6 +38,8 @@ test('reordering preserves both authors when the same field was touched', () => 
 test('removing an author drops its flags, shifts later flags, and marks authors touched', () => {
   const touched = {
     title: true,
+test('removing an author drops its flags, shifts later flags, and marks authors touched', () => {
+  const touched = {
     'authors.0.orcid': true,
     'authors.1.orcid': true,
     'authors.2.givenNames': true,

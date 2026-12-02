@@ -46,6 +46,10 @@ version, license, authors, grants, and DOI/references when available.
 4. Validate metadata before export.
 5. Download generated metadata files (or ZIP export).
 
+The generated `CITATION.cff` starts with a comment showing the OpenCite version,
+and the same version appears in the app footer. `.zenodo.json` is unchanged
+because JSON does not support comments.
+
 Most users should use the deployed application. Local setup is primarily for
 contributors and development/testing workflows.
 
@@ -175,6 +179,8 @@ When preparing a release:
 OpenCite includes the GitHub release URL in `CITATION.cff` when a version and repository URL are present. The release tag defaults to `v` plus the version, and can be edited to match the exact GitHub tag. If the tag and version differ (ignoring a leading `v`), the form displays a warning; the citation keeps the version and uses the tag for GitHub release links. A commit URL (`<repo-url>/commit/<commit-hash>`) is included when a valid release commit hash is available, with an `# Update on release` reminder. GitHub import fills in the exact tag and hash when the latest release tag matches the version.
 
 Changing the version updates the default tag and clears the commit hash; a manually edited tag is preserved and checked against the new version. Changing the repository resets the tag to the version-based default and clears the hash. Changing the tag clears the hash.
+
+Generated `CITATION.cff` files start with a `# Generated with OpenCite (https://imageomics.github.io/OpenCite/) version <x.y.z>` comment. `.zenodo.json` is unchanged because JSON does not support comments.
 
 ## Grants Autofill
 

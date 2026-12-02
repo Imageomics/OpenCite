@@ -10,6 +10,7 @@ export function MetadataForm({
   touchedFields = {},
   showValidationErrors = false,
   formRef,
+  importedMetadataAvailable = false,
   orcidSuggestions = {},
   updateField,
   appendGrantSuggestion,

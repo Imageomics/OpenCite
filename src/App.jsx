@@ -10,11 +10,13 @@ import {
   reorderAuthorTouchedFields,
 } from './utils/authorTouchedFields.js';
 import { pickPreferredOrcidCandidate, searchOrcidCandidates } from './services/orcidSearch.js';
+import { APP_VERSION } from './services/appVersion.js';
 import { toCitationCff } from './services/citation.js';
 import { validateCitationCffText } from './services/citationValidation.js';
 import { toZenodoJson } from './services/zenodo.js';
 import { validateZenodoJsonText } from './services/zenodoValidation.js';
 import { ZENODO_WORKFLOW_CONTENT, ZENODO_WORKFLOW_PATH } from './services/zenodoWorkflow.js';
+import { removeAuthorTouchedFields, reorderAuthorTouchedFields } from './utils/authorTouchedFields.js';
 import { hasMeaningfulMetadataValues, normalizeFormInput, validateMetadata } from './validation/validation.js';
 
 const CITATION_FILENAME = 'CITATION.cff';
@@ -815,6 +817,7 @@ export default function App() {
   }
 
   function removeAuthor(index) {
+    setTouchedFields((current) => removeAuthorTouchedFields(current, index));
     setForm((current) => ({
       ...current,
       authors:
@@ -1735,6 +1738,7 @@ export default function App() {
               Read the Collaborative Distributed Science Guide
             </a>
           </p>
+          <p>OpenCite version {APP_VERSION}</p>
         </footer>
       </section>
     </main>
