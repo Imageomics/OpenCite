@@ -680,6 +680,8 @@ export default function App() {
     if (collapsed) {
       collapsed.open = true;
     }
+    target.setAttribute('tabindex', '-1');
+    target.focus({ preventScroll: true });
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 

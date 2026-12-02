@@ -204,7 +204,7 @@ test('release date check passes when metadata publication date is later than lat
   context.metadata.publicationDate = '2026-02-15';
 
   const checks = runCitationHealthScan(context);
-  const releaseDateCheck = checks.find((check) => check.title === 'Publication data is later than latest release date');
+  const releaseDateCheck = checks.find((check) => check.title === 'Publication date is later than latest release date');
 
   assert.equal(releaseDateCheck?.status, 'pass');
 });
@@ -215,10 +215,10 @@ test('release date check warns when metadata publication date is the same as lat
   context.metadata.publicationDate = '2026-07-12';
 
   const checks = runCitationHealthScan(context);
-  const releaseDateCheck = checks.find((check) => check.title === 'Publication data is not later than latest release date');
+  const releaseDateCheck = checks.find((check) => check.title === 'Publication date is not later than latest release date');
 
   assert.equal(releaseDateCheck?.status, 'warning');
-  assert.equal(releaseDateCheck?.title, 'Publication data is not later than latest release date');
+  assert.equal(releaseDateCheck?.title, 'Publication date is not later than latest release date');
   assert.equal(releaseDateCheck?.description, 'Metadata records publication date 2026-07-12; latest release date is 2026-07-12.');
 });
 
@@ -228,7 +228,7 @@ test('release date check warns when metadata publication date is earlier than la
   context.metadata.publicationDate = '2026-06-30';
 
   const checks = runCitationHealthScan(context);
-  const releaseDateCheck = checks.find((check) => check.title === 'Publication data is not later than latest release date');
+  const releaseDateCheck = checks.find((check) => check.title === 'Publication date is not later than latest release date');
 
   assert.equal(releaseDateCheck?.status, 'warning');
 });

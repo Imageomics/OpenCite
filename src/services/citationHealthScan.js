@@ -321,7 +321,7 @@ function checkReleaseDateMatchesRelease(context) {
   if (releaseDate && metadataDate && metadataDate <= releaseDate) {
     return buildCheck(
       'warning',
-      'Publication data is not later than latest release date',
+      'Publication date is not later than latest release date',
       `Metadata records publication date ${metadataDate}; latest release date is ${releaseDate}.`,
       'Set publication date for a newer upcoming release timeline.',
     );
@@ -329,7 +329,7 @@ function checkReleaseDateMatchesRelease(context) {
 
   return buildCheck(
     'pass',
-    'Publication data is later than latest release date',
+    'Publication date is later than latest release date',
     `Publication date metadata (${metadataDate}) is later than latest release date (${releaseDate}).`,
     'Keep publication date current for the next planned release.',
   );
