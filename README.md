@@ -61,7 +61,8 @@ appear as suggestions, including records that list the person under public
 other names. Short first names also search longer names with the same prefix
 (for example, Matt and Matthew); review these matches manually. The author form flags
 possible duplicates by name and merges entries with the same valid ORCID when
-their nonempty details agree. Conflicting details remain separate for review.
+their nonempty details agree. For conflicting details, choose which value to keep
+for each field before using **Merge authors with matching ORCIDs**.
 GitHub import still applies its existing author-matching rules before the form.
 Use **Enable ORCID lookup for imports and suggestions** to disable automatic
 and manual lookups. Turning it off cancels pending lookups but does not remove

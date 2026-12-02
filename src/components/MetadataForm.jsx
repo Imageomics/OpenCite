@@ -1,7 +1,55 @@
 import { useMemo, useState } from 'react';
 import { normalizeOrcid } from '../utils/orcid.js';
 import { releaseTagMatchesVersion } from '../metadata/releaseTag.js';
-import { findPossibleAuthorDuplicates } from '../utils/authorDuplicates.js';
+import { findOrcidMergeConflicts, findPossibleAuthorDuplicates } from '../utils/authorDuplicates.js';
+
+const authorFieldLabels = {
+  givenNames: 'Given names',
+  familyNames: 'Family names',
+  affiliation: 'Affiliation',
+};
+
+function OrcidMergeControls({ conflicts, disabled, onMerge }) {
+  const [choices, setChoices] = useState({});
+  const complete = conflicts.every(({ orcid, fields }) => (
+    Object.entries(fields).every(([field, options]) => (
+      options.some(({ value }) => value === choices[orcid]?.[field])
+    ))
+  ));
+
+  return (
+    <>
+      {conflicts.map(({ orcid, indexes, fields }) => (
+        <fieldset key={orcid}>
+          <legend>Choose details for rows {indexes.map((index) => index + 1).join(', ')} (ORCID: {orcid})</legend>
+          {Object.entries(fields).map(([field, options]) => (
+            <label key={field}>
+              <span>{authorFieldLabels[field]}</span>
+              <select
+                value={choices[orcid]?.[field] ?? ''}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setChoices((current) => ({
+                    ...current,
+                    [orcid]: { ...current[orcid], [field]: value },
+                  }));
+                }}
+              >
+                <option value="">Choose a value</option>
+                {options.map(({ value, index }) => (
+                  <option key={index} value={value}>Row {index + 1}: {value}</option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </fieldset>
+      ))}
+      <button type="button" className="secondary" disabled={disabled || !complete} onClick={() => onMerge(choices)}>
+        Merge authors with matching ORCIDs
+      </button>
+    </>
+  );
+}
 
 function OrcidAffiliationPicker({ options, name, onApply }) {
   const [selected, setSelected] = useState([]);
@@ -74,6 +122,10 @@ export function MetadataForm({
   const totalAuthors = Array.isArray(form.authors) ? form.authors.length : 0;
   const possibleDuplicates = useMemo(
     () => findPossibleAuthorDuplicates(form.authors ?? []),
+    [form.authors],
+  );
+  const orcidMergeConflicts = useMemo(
+    () => findOrcidMergeConflicts(form.authors ?? []),
     [form.authors],
   );
   const visibleAuthorCount = showAllAuthors ? totalAuthors : Math.min(totalAuthors, AUTHORS_VISIBLE_BY_DEFAULT);
@@ -152,20 +204,18 @@ export function MetadataForm({
               {possibleDuplicates.map(({ left, right, sameOrcid }) => (
                 <li key={`${left}-${right}`}>
                   Rows {left + 1} and {right + 1}: {sameOrcid
-                    ? 'the ORCID matches but author details conflict.'
+                    ? 'the ORCID matches; review the author details.'
                     : 'the names may refer to the same person, including a possible middle-name difference.'}
                 </li>
               ))}
             </ul>
             {possibleDuplicates.some(({ sameOrcid }) => sameOrcid) && (
-              <button
-                type="button"
-                className="secondary"
+              <OrcidMergeControls
+                key={JSON.stringify(form.authors)}
+                conflicts={orcidMergeConflicts}
                 disabled={orcidActionsDisabled}
-                onClick={() => mergeDuplicateAuthors?.()}
-              >
-                Merge authors with matching ORCIDs
-              </button>
+                onMerge={mergeDuplicateAuthors}
+              />
             )}
           </div>
         )}

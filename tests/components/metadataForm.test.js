@@ -93,6 +93,22 @@ test('ORCID suggestions show names and affiliations, and lookup can be disabled'
       orcidActionsDisabled: true,
     }));
     assert.match(sameOrcidDuplicates, /disabled="">Merge authors with matching ORCIDs/);
+
+    const conflictingDuplicates = renderToStaticMarkup(React.createElement(MetadataForm, {
+      ...props,
+      form: {
+        authors: [
+          { givenNames: 'Jane', familyNames: 'Doe', orcid: '0000-0002-1825-0097', affiliation: 'First' },
+          { givenNames: 'Janet', familyNames: 'Doe', orcid: '0000-0002-1825-0097', affiliation: 'Second' },
+        ],
+      },
+    }));
+    assert.match(conflictingDuplicates, /Choose details for rows 1, 2/);
+    assert.match(conflictingDuplicates, /Row 1: Jane/);
+    assert.match(conflictingDuplicates, /Row 2: Janet/);
+    assert.match(conflictingDuplicates, /Row 1: First/);
+    assert.match(conflictingDuplicates, /Row 2: Second/);
+    assert.match(conflictingDuplicates, /disabled="">Merge authors with matching ORCIDs/);
   } finally {
     await server.close();
   }

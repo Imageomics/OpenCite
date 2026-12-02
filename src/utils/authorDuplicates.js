@@ -10,7 +10,9 @@ function normalizedField(value) {
   return String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-export function mergeAuthorsByOrcid(authors) {
+const mergeFields = ['givenNames', 'familyNames', 'affiliation'];
+
+function orcidGroups(authors) {
   const groups = new Map();
   authors.forEach((author, index) => {
     const orcid = validOrcid(author);
@@ -18,35 +20,67 @@ export function mergeAuthorsByOrcid(authors) {
       groups.set(orcid, [...(groups.get(orcid) ?? []), index]);
     }
   });
+  return groups;
+}
 
+function conflictingFields(authors, indexes) {
+  return Object.fromEntries(mergeFields.flatMap((field) => {
+    const options = new Map();
+    for (const index of indexes) {
+      const value = authors[index][field];
+      const normalized = normalizedField(value);
+      if (normalized && !options.has(normalized)) {
+        options.set(normalized, { value, index });
+      }
+    }
+    return options.size > 1 ? [[field, [...options.values()]]] : [];
+  }));
+}
+
+export function findOrcidMergeConflicts(authors) {
+  return [...orcidGroups(authors)].flatMap(([orcid, indexes]) => {
+    if (indexes.length < 2) return [];
+    const fields = conflictingFields(authors, indexes);
+    return Object.keys(fields).length ? [{ orcid, indexes, fields }] : [];
+  });
+}
+
+export function mergeAuthorsByOrcid(authors, resolutions = {}) {
   const mergedByIndex = new Map();
   const removed = new Set();
-  for (const indexes of groups.values()) {
+  const representative = authors.map((_, index) => index);
+  for (const [orcid, indexes] of orcidGroups(authors)) {
     if (indexes.length < 2) continue;
 
-    const fields = ['givenNames', 'familyNames', 'affiliation'];
-    const hasConflicts = fields.some((field) => (
-      new Set(indexes.map((index) => normalizedField(authors[index][field])).filter(Boolean)).size > 1
-    ));
-    if (hasConflicts) continue;
+    const conflicts = conflictingFields(authors, indexes);
+    const choices = resolutions[orcid] ?? {};
+    if (Object.entries(conflicts).some(([field, options]) => (
+      !options.some(({ value }) => value === choices[field])
+    ))) continue;
 
     const first = indexes[0];
     const merged = { ...authors[first] };
+    for (const field of Object.keys(conflicts)) {
+      merged[field] = choices[field];
+    }
     for (const index of indexes.slice(1)) {
-      for (const field of fields) {
+      for (const field of mergeFields) {
         if (!normalizedField(merged[field]) && normalizedField(authors[index][field])) {
           merged[field] = authors[index][field];
         }
       }
       removed.add(index);
+      representative[index] = first;
     }
     mergedByIndex.set(first, merged);
   }
 
   const keptIndexes = authors.map((_, index) => index).filter((index) => !removed.has(index));
+  const newIndexes = new Map(keptIndexes.map((index, newIndex) => [index, newIndex]));
   return {
     authors: keptIndexes.map((index) => mergedByIndex.get(index) ?? authors[index]),
     keptIndexes,
+    indexMap: representative.map((index) => newIndexes.get(index)),
     mergedCount: removed.size,
   };
 }
@@ -76,22 +110,28 @@ export function findPossibleAuthorDuplicates(authors) {
   return pairs;
 }
 
-export function remapAuthorSuggestions(suggestions, keptIndexes) {
+export function remapAuthorSuggestions(suggestions, keptIndexes, indexMap) {
   const remapped = {};
   keptIndexes.forEach((oldIndex, newIndex) => {
-    if (Object.hasOwn(suggestions, oldIndex) && !suggestions[oldIndex]?.loading) {
+    const merged = indexMap && indexMap.filter((index) => index === newIndex).length > 1;
+    if (!merged && Object.hasOwn(suggestions, oldIndex) && !suggestions[oldIndex]?.loading) {
       remapped[newIndex] = suggestions[oldIndex];
     }
   });
   return remapped;
 }
 
-export function remapAuthorTouchedFields(touchedFields, keptIndexes) {
-  const indexMap = new Map(keptIndexes.map((oldIndex, newIndex) => [oldIndex, newIndex]));
-  return Object.fromEntries(Object.entries(touchedFields).flatMap(([key, value]) => {
+export function remapAuthorTouchedFields(touchedFields, indexMap) {
+  const remapped = {};
+  for (const [key, value] of Object.entries(touchedFields)) {
     const match = key.match(/^authors\.(\d+)\.(.+)$/);
-    if (!match) return [[key, value]];
-    const index = indexMap.get(Number(match[1]));
-    return index === undefined ? [] : [[`authors.${index}.${match[2]}`, value]];
-  }));
+    const index = match ? indexMap[Number(match[1])] : undefined;
+    if (!match) {
+      remapped[key] = value;
+    } else if (index !== undefined) {
+      const nextKey = `authors.${index}.${match[2]}`;
+      remapped[nextKey] = Boolean(remapped[nextKey] || value);
+    }
+  }
+  return remapped;
 }

@@ -876,7 +876,7 @@ const shouldFocusMetadataFormRef = useRef(false);
         setAffiliationLookupStatus({});
         const merged = mergeAuthorsByOrcid(nextForm.authors);
         nextForm.authors = merged.authors;
-        nextSuggestions = remapAuthorSuggestions(nextSuggestions, merged.keptIndexes);
+        nextSuggestions = remapAuthorSuggestions(nextSuggestions, merged.keptIndexes, merged.indexMap);
         setAuthorMergeNotice(merged.mergedCount
           ? `Merged ${merged.mergedCount} duplicate author ${merged.mergedCount === 1 ? 'entry' : 'entries'} with the same ORCID.`
           : '');
@@ -985,16 +985,16 @@ const shouldFocusMetadataFormRef = useRef(false);
     }
   }
 
-  function mergeDuplicateAuthors(authors = form.authors, suggestions = orcidSuggestions) {
-    const merged = mergeAuthorsByOrcid(authors);
+  function mergeDuplicateAuthors(resolutions) {
+    const merged = mergeAuthorsByOrcid(form.authors, resolutions);
     if (!merged.mergedCount) {
       setAuthorMergeNotice('Authors sharing an ORCID have conflicting details; review them manually before merging.');
       return;
     }
     setAffiliationLookupStatus({});
     setForm((current) => ({ ...current, authors: merged.authors }));
-    setOrcidSuggestions(remapAuthorSuggestions(suggestions, merged.keptIndexes));
-    setTouchedFields((current) => remapAuthorTouchedFields(current, merged.keptIndexes));
+    setOrcidSuggestions(remapAuthorSuggestions(orcidSuggestions, merged.keptIndexes, merged.indexMap));
+    setTouchedFields((current) => remapAuthorTouchedFields(current, merged.indexMap));
     setAuthorMergeNotice(`Merged ${merged.mergedCount} duplicate author ${merged.mergedCount === 1 ? 'entry' : 'entries'} with the same ORCID.`);
   }
 
@@ -1020,10 +1020,10 @@ const shouldFocusMetadataFormRef = useRef(false);
     }
     setForm((current) => ({ ...current, authors: merged.authors }));
     setOrcidSuggestions(merged.mergedCount
-      ? remapAuthorSuggestions(suggestions, merged.keptIndexes)
+      ? remapAuthorSuggestions(suggestions, merged.keptIndexes, merged.indexMap)
       : suggestions);
     if (merged.mergedCount) {
-      setTouchedFields((current) => remapAuthorTouchedFields(current, merged.keptIndexes));
+      setTouchedFields((current) => remapAuthorTouchedFields(current, merged.indexMap));
       setAuthorMergeNotice(`Merged ${merged.mergedCount} duplicate author ${merged.mergedCount === 1 ? 'entry' : 'entries'} with the same ORCID.`);
     }
   }
