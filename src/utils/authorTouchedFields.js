@@ -1,4 +1,4 @@
-function remapAuthorTouchedFields(touchedFields, mapIndex) {
+function remapAuthorTouchedFields(touchedFields, getNextIndex) {
   const next = {};
 
   for (const [key, value] of Object.entries(touchedFields)) {
@@ -8,12 +8,14 @@ function remapAuthorTouchedFields(touchedFields, mapIndex) {
       continue;
     }
 
-    const nextIndex = mapIndex(Number(match[1]));
+    const index = Number(match[1]);
+    const nextIndex = getNextIndex(index);
     if (nextIndex !== null) {
       next[`authors.${nextIndex}.${match[2]}`] = value;
     }
   }
 
+  next.authors = true;
   return next;
 }
 
@@ -26,7 +28,7 @@ export function removeAuthorTouchedFields(touchedFields, removedIndex) {
   });
 }
 
-export function swapAuthorTouchedFields(touchedFields, firstIndex, secondIndex) {
+export function reorderAuthorTouchedFields(touchedFields, firstIndex, secondIndex) {
   return remapAuthorTouchedFields(touchedFields, (index) => {
     if (index === firstIndex) {
       return secondIndex;

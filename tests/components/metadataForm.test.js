@@ -43,6 +43,8 @@ test('release tag mismatch is explained without changing the citation version', 
     };
 
     const mismatch = renderToStaticMarkup(React.createElement(MetadataForm, props));
+    assert.match(mismatch, /id="metadata-form"/);
+    assert.match(mismatch, /tabindex="-1"/);
     assert.match(mismatch, /role="status"/);
     assert.match(mismatch, /The GitHub tag &quot;v1\.1\.0&quot; does not match the cited version &quot;2\.0\.0&quot;/);
     assert.match(mismatch, /Version to cite\*/);

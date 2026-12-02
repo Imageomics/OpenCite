@@ -7,7 +7,7 @@ import { updateMetadataField } from './metadata/updateMetadataField.js';
 import { importGithubMetadata } from './services/githubImporter.js';
 import {
   removeAuthorTouchedFields,
-  swapAuthorTouchedFields,
+  reorderAuthorTouchedFields,
 } from './utils/authorTouchedFields.js';
 import { pickPreferredOrcidCandidate, searchOrcidCandidates } from './services/orcidSearch.js';
 import { toCitationCff } from './services/citation.js';
@@ -482,11 +482,28 @@ export default function App() {
     return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   });
   const importRequestIdRef = useRef(0);
+  const metadataFormRef = useRef(null);
+  const shouldFocusMetadataFormRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     window.localStorage.setItem('opencite-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (activePage !== 'generator' || !shouldFocusMetadataFormRef.current) {
+      return;
+    }
+
+    shouldFocusMetadataFormRef.current = false;
+    const target = metadataFormRef.current;
+    if (!target) {
+      return;
+    }
+
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [activePage]);
 
   function toggleTheme() {
     setTheme((current) => (current === 'light' ? 'dark' : 'light'));
@@ -697,11 +714,8 @@ export default function App() {
   }
 
   function openReviewedMetadataInGenerator() {
+    shouldFocusMetadataFormRef.current = true;
     setActivePage('generator');
-
-    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
   }
 
   function renderHealthCheckCard(check, key) {
@@ -827,6 +841,7 @@ export default function App() {
       return;
     }
 
+    setTouchedFields((current) => reorderAuthorTouchedFields(current, index, nextIndex));
     setForm((current) => {
       if (nextIndex < 0 || nextIndex >= current.authors.length) {
         return current;
@@ -841,7 +856,6 @@ export default function App() {
       };
     });
 
-    setTouchedFields((current) => swapAuthorTouchedFields(current, index, nextIndex));
     setOrcidSuggestions((current) => {
       const next = { ...current };
       const currentIndexValue = next[index];
@@ -1597,6 +1611,7 @@ export default function App() {
         {activePage === 'generator' && (
           <>
             <MetadataForm
+              formRef={metadataFormRef}
               form={form}
               typeOptions={typeOptions}
               licenseOptions={licenseOptions}
