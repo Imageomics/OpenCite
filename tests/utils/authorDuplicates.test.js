@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findOrcidMergeConflicts, findPossibleAuthorDuplicates, mergeAuthorsByOrcid, remapAuthorSuggestions, remapAuthorTouchedFields } from '../../src/utils/authorDuplicates.js';
+import { existingAuthorOrcidSuggestions, findOrcidMergeConflicts, findPossibleAuthorDuplicates, mergeAuthorsByOrcid, remapAuthorSuggestions, remapAuthorTouchedFields } from '../../src/utils/authorDuplicates.js';
 
 test('merges matching valid ORCIDs without losing missing author details or order', () => {
   const authors = [
@@ -84,4 +84,22 @@ test('flags short and full first-name variants for review without merging', () =
     { left: 1, right: 2, sameOrcid: false },
   ]);
   assert.equal(mergeAuthorsByOrcid(authors).mergedCount, 0);
+});
+
+test('offers valid ORCIDs from possible duplicate rows for explicit review', () => {
+  const authors = [
+    { givenNames: 'Matt', familyNames: 'Thompson', orcid: '', affiliation: '' },
+    { givenNames: 'Matthew J', familyNames: 'Thompson', orcid: '0000-0003-0583-8585', affiliation: 'The Ohio State University' },
+    { givenNames: 'Matthew', familyNames: 'Thompson', orcid: 'invalid', affiliation: '' },
+    { givenNames: 'Zoe', familyNames: 'Thompson', orcid: '0000-0002-1825-0097', affiliation: '' },
+  ];
+  const pairs = findPossibleAuthorDuplicates(authors);
+  assert.deepEqual(existingAuthorOrcidSuggestions(authors, 0, pairs), [{
+    orcid: 'https://orcid.org/0000-0003-0583-8585',
+    label: 'Matthew J Thompson',
+    affiliations: ['The Ohio State University'],
+    source: 'author-list',
+  }]);
+  assert.deepEqual(existingAuthorOrcidSuggestions(authors, 1, pairs), []);
+  assert.equal(authors[0].orcid, '');
 });

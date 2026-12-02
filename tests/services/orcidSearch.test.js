@@ -157,6 +157,40 @@ test('short given names find and rank longer names with matching affiliations', 
   }
 });
 
+test('ranks the matching public affiliation when a GitHub company is entered as plain text', async () => {
+  const originalFetch = globalThis.fetch;
+  const results = [
+    ...Array.from({ length: 6 }, (_, index) => ({
+      'orcid-id': `other-${index}`,
+      'given-names': 'Matt',
+      'family-names': 'Thompson',
+      'institution-name': [],
+    })),
+    {
+      'orcid-id': '0000-0003-0583-8585',
+      'given-names': 'Matthew',
+      'family-names': 'Thompson',
+      'other-name': ['Matt Thompson'],
+      'institution-name': ['Imageomics Institute'],
+    },
+  ];
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ 'num-found': results.length, 'expanded-result': results }),
+  });
+  try {
+    const result = await searchOrcidCandidates({
+      givenNames: 'Matt',
+      familyNames: 'Thompson',
+      affiliation: 'Imageomics Institute, The Ohio State University',
+    });
+    assert.equal(result.suggestions[0].orcid, 'https://orcid.org/0000-0003-0583-8585');
+    assert.equal(result.preferred, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('affiliation matching handles GitHub company lists', () => {
   assert.equal(affiliationLooksSimilar('@Imageomics, @ABC', 'Imageomics Institute'), true);
   assert.equal(affiliationLooksSimilar('Imageomics, ABC', 'ABC'), true);

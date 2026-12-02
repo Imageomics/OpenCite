@@ -110,6 +110,25 @@ export function findPossibleAuthorDuplicates(authors) {
   return pairs;
 }
 
+export function existingAuthorOrcidSuggestions(authors, index, duplicates) {
+  if (String(authors[index]?.orcid ?? '').trim()) return [];
+
+  const seen = new Set();
+  return duplicates.flatMap(({ left, right, sameOrcid }) => {
+    if (sameOrcid || (left !== index && right !== index)) return [];
+    const author = authors[left === index ? right : left];
+    const orcid = validOrcid(author);
+    if (!orcid || seen.has(orcid)) return [];
+    seen.add(orcid);
+    return [{
+      orcid,
+      label: [author.givenNames, author.familyNames].filter(Boolean).join(' '),
+      affiliations: author.affiliation ? [author.affiliation] : [],
+      source: 'author-list',
+    }];
+  });
+}
+
 export function remapAuthorSuggestions(suggestions, keptIndexes, indexMap) {
   const remapped = {};
   keptIndexes.forEach((oldIndex, newIndex) => {

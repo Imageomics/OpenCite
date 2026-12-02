@@ -16,6 +16,9 @@ import {
   validateImportedMetadataFiles,
 } from '../../src/services/githubImporter.js';
 import { stripWrappingQuotes } from '../../src/services/githubImporterUtils.js';
+import { mergeMetadata } from '../../src/services/githubImporterMerge.js';
+import { normalizeMetadata } from '../../src/metadata/normalizeMetadata.js';
+import { toZenodoJson } from '../../src/services/zenodo.js';
 
 
 test('parseCitationCff extracts top-level fields from common CFF content', () => {
@@ -218,6 +221,25 @@ test('parseZenodoJson extracts grants and references from zenodo metadata', () =
   assert.deepEqual(parsed.grants, ['021nxhr62::2118240']);
   assert.deepEqual(parsed.references, ['https://doi.org/10.1000/xyz123']);
   assert.equal(parsed.authors.length, 1);
+});
+
+test('exports a CFF ORCID to Zenodo without a matching GitHub profile', () => {
+  const citation = parseCitationCff(`cff-version: 1.2.0
+authors:
+  - family-names: Thompson
+    given-names: Matthew J
+    orcid: https://orcid.org/0000-0003-0583-8585
+`);
+  const zenodo = parseZenodoJson(JSON.stringify({
+    creators: [{ name: 'Thompson, Matthew J.', affiliation: 'The Ohio State University' }],
+  }));
+  const metadata = mergeMetadata({ citation, zenodo, contributors: [], contributorLookupAuthors: [] });
+  const output = JSON.parse(toZenodoJson(normalizeMetadata(metadata)));
+  assert.deepEqual(output.creators, [{
+    name: 'Thompson, Matthew J',
+    orcid: '0000-0003-0583-8585',
+    affiliation: 'The Ohio State University',
+  }]);
 });
 
 test('addCitationConsistencyWarnings reports repository/license mismatches and invalid versions', () => {

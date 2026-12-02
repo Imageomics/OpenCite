@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { normalizeOrcid } from '../utils/orcid.js';
 import { releaseTagMatchesVersion } from '../metadata/releaseTag.js';
-import { findOrcidMergeConflicts, findPossibleAuthorDuplicates } from '../utils/authorDuplicates.js';
+import { existingAuthorOrcidSuggestions, findOrcidMergeConflicts, findPossibleAuthorDuplicates } from '../utils/authorDuplicates.js';
 
 const authorFieldLabels = {
   givenNames: 'Given names',
@@ -241,6 +241,14 @@ export function MetadataForm({
               const hasOrcidError = shouldShowAuthorFieldError(index, 'orcid');
               const affiliationOptions = orcidAffiliations[normalizeOrcid(author.orcid)] ?? [];
               const affiliationStatus = affiliationLookupStatus[normalizeOrcid(author.orcid)];
+              const existingSuggestions = existingAuthorOrcidSuggestions(form.authors, index, possibleDuplicates);
+              const existingOrcids = new Set(existingSuggestions.map((candidate) => candidate.orcid.toLowerCase()));
+              const candidateSuggestions = [
+                ...existingSuggestions,
+                ...(orcidSuggestions[index]?.suggestions ?? []).filter((candidate) => (
+                  !existingOrcids.has(normalizeOrcid(candidate.orcid).toLowerCase())
+                )),
+              ];
               const shouldExpandByDefault = showAllAuthors || index < AUTHORS_VISIBLE_BY_DEFAULT || hasOrcidError;
               const isExpanded = Object.prototype.hasOwnProperty.call(expandedAuthors, index)
                 ? expandedAuthors[index]
@@ -289,9 +297,9 @@ export function MetadataForm({
                           {orcidSuggestions[index]?.loading ? 'Searching…' : 'Suggest ORCID'}
                         </button>
                         {orcidSuggestions[index]?.error ? <small className="error-text">{orcidSuggestions[index].error}</small> : null}
-                        {orcidSuggestions[index]?.suggestions?.length > 0 ? (
+                        {candidateSuggestions.length > 0 ? (
                           <div className="orcid-suggestions">
-                            {orcidSuggestions[index].suggestions.map((candidate) => (
+                            {candidateSuggestions.map((candidate) => (
                               <button
                                 key={`${candidate.orcid}-${candidate.label}`}
                                 type="button"
@@ -300,6 +308,7 @@ export function MetadataForm({
                                 onClick={() => applySuggestedOrcid(index, candidate)}
                               >
                                 <span>{candidate.label}</span>
+                                {candidate.source === 'author-list' && <small>Already listed for another author; confirm this is the same person.</small>}
                                 <small>
                                   {candidate.affiliations?.length
                                     ? candidate.affiliations.join('; ')
