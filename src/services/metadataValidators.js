@@ -232,7 +232,7 @@ export function validateORCID({ file, metadata }) {
     githubValue,
     canDetermine: false,
     recommendations: {
-      'cannot determine': 'ORCID cannot be determined from GitHub metadata alone; review manually.',
+      'cannot determine': 'Verify author ORCID iDs manually (for example, by searching orcid.org).',
       missing: 'Add ORCID IDs for authors when available.',
     },
   });
@@ -249,7 +249,7 @@ export function validateDOI({ file, metadata }) {
     githubValue,
     canDetermine: false,
     recommendations: {
-      'cannot determine': 'DOI cannot be determined from GitHub metadata alone; review manually.',
+      'cannot determine': 'Verify the DOI manually (for example, against the Zenodo record for this release).',
       missing: 'Add DOI if you have an archival DOI (for example from Zenodo).',
     },
   });
@@ -302,5 +302,9 @@ export const DEFAULT_METADATA_VALIDATORS = [
 ];
 
 export function runMetadataValidators({ file, metadata, context, validators = DEFAULT_METADATA_VALIDATORS }) {
-  return validators.map((validator) => validator({ file, metadata, context }));
+  const applicableValidators = file === '.zenodo.json'
+    ? validators.filter((validator) => validator !== validateRepositoryUrl && validator !== validateDOI)
+    : validators;
+
+  return applicableValidators.map((validator) => validator({ file, metadata, context }));
 }

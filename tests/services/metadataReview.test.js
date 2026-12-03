@@ -39,6 +39,32 @@ test('runMetadataReviewPipeline recommends regenerate for invalid citation file'
   );
 });
 
+test('runMetadataReviewPipeline exposes individual validation errors on invalid file findings', () => {
+  const review = runMetadataReviewPipeline({
+    warnings: [],
+    fileValidationSummary: {
+      citation: {
+        present: true,
+        valid: false,
+        path: 'CITATION.cff',
+        errors: ['version is required.', 'date-released is required.'],
+      },
+      zenodo: {
+        present: true,
+        valid: false,
+        path: '.zenodo.json',
+        errors: ['title is required.'],
+      },
+    },
+  });
+
+  const citationFinding = review.findings.find((finding) => finding.id === 'citation-invalid');
+  const zenodoFinding = review.findings.find((finding) => finding.id === 'zenodo-invalid');
+  assert.deepEqual(citationFinding.details, ['version is required.', 'date-released is required.']);
+  assert.deepEqual(zenodoFinding.details, ['title is required.']);
+  assert.equal(citationFinding.message, 'CITATION.cff is invalid: version is required. | date-released is required.');
+});
+
 test('runMetadataReviewPipeline recommends update fields for consistency mismatches', () => {
   const review = runMetadataReviewPipeline({
     warnings: [
