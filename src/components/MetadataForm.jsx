@@ -389,7 +389,7 @@ export function MetadataForm({
           {shouldShowFieldError('authors') ? (
             <small className="error-text">{errors.authors}</small>
           ) : null}
-        </label>
+        </div>
       </section>
 
       <section className="full-width form-section" aria-labelledby="section-publishing-title">
