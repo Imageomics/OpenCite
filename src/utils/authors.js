@@ -1,5 +1,61 @@
 import { toZenodoOrcid } from './orcid.js';
 
+export function givenNamesHavePrefix(left, right) {
+  const firstName = (value) => String(value ?? '').trim().toLowerCase().split(/\s+/)[0];
+  const a = firstName(left);
+  const b = firstName(right);
+  return a !== b && Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a));
+}
+
+function normalizeNameToken(value) {
+  return String(value ?? '')
+    .trim()
+    .replace(/[\t ]+/g, ' ')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function authorMatchMetadata(author) {
+  const givenNames = normalizeNameToken(author?.givenNames);
+  const familyNames = normalizeNameToken(author?.familyNames);
+  const givenTokens = givenNames.split(' ').filter(Boolean);
+  const familyTokens = familyNames.split(' ').filter(Boolean);
+
+  return {
+    givenNames,
+    familyNames,
+    givenFirst: givenTokens[0] ?? '',
+    givenInitials: givenTokens.map((token) => token[0]).join(''),
+    familyLast: familyTokens[familyTokens.length - 1] ?? '',
+    fullName: [givenNames, familyNames].filter(Boolean).join(' ').trim(),
+  };
+}
+
+export function authorsLikelyMatch(sourceAuthor, contributorAuthor) {
+  const source = authorMatchMetadata(sourceAuthor);
+  const contributor = authorMatchMetadata(contributorAuthor);
+
+  if (!source.familyLast || !contributor.familyLast || source.familyLast !== contributor.familyLast) {
+    return false;
+  }
+
+  if (source.givenNames && contributor.givenNames && source.givenNames === contributor.givenNames) {
+    return true;
+  }
+
+  if (source.givenFirst && contributor.givenFirst && source.givenFirst === contributor.givenFirst) {
+    return true;
+  }
+
+  if (source.givenInitials && contributor.givenInitials && source.givenInitials === contributor.givenInitials) {
+    return true;
+  }
+
+  return Boolean(source.fullName && contributor.fullName && source.fullName === contributor.fullName);
+}
+
 function normalizeAuthorsInput(authorsInput) {
   if (!Array.isArray(authorsInput)) {
     return [];
