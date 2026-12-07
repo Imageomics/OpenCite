@@ -24,7 +24,6 @@ export function removeAuthorTouchedFields(touchedFields, removedIndex) {
     if (index === removedIndex) {
       return null;
     }
-
     return index > removedIndex ? index - 1 : index;
   });
 }
@@ -34,11 +33,9 @@ export function reorderAuthorTouchedFields(touchedFields, firstIndex, secondInde
     if (index === firstIndex) {
       return secondIndex;
     }
-
     if (index === secondIndex) {
       return firstIndex;
     }
-
     return index;
   });
 }

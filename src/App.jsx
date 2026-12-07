@@ -123,6 +123,54 @@ function formatWarningCode(code) {
     .join(' ');
 }
 
+// File validation warnings from importer are displayed in Citation Health Scan Summary,
+// so they are kept out of the general "Import warnings" list.
+const FILE_VALIDATION_WARNING_CODES = new Set([
+  'citation-file-invalid',
+  'citation-file-warning',
+  'citation-file-skipped',
+  'zenodo-file-invalid',
+  'zenodo-file-warning',
+  'zenodo-file-skipped',
+]);
+
+const WARNING_SOURCE_FILES = {
+  citation: 'CITATION.cff',
+  zenodo: '.zenodo.json',
+};
+
+const FILE_SKIPPED_NOTES = {
+  'citation-file-skipped': 'Only authors were imported from this file; other fields came from the repository.',
+  'zenodo-file-skipped': 'No fields were imported from this file; metadata came from the repository instead.',
+};
+
+function isFileValidationWarning(warning) {
+  return FILE_VALIDATION_WARNING_CODES.has(String(warning?.code ?? ''));
+}
+
+// Notes shown under file validation line. "*-file-invalid" is omitted because the
+// file line already lists the validation errors.
+function buildFileValidationNotes(warnings) {
+  const notes = {};
+  for (const warning of warnings || []) {
+    const code = String(warning?.code ?? '');
+    const file = WARNING_SOURCE_FILES[warning?.source];
+    if (!file || !isFileValidationWarning(warning) || code.endsWith('-file-invalid')) {
+      continue;
+    }
+    let text = FILE_SKIPPED_NOTES[code];
+    if (!text) {
+      const message = String(warning?.message ?? '');
+      const prefix = `${warning?.path || file}: `;
+      text = message.startsWith(prefix) ? message.slice(prefix.length) : message;
+    }
+    if (text) {
+      notes[file] = [...(notes[file] || []), text];
+    }
+  }
+  return notes;
+}
+
 function formatWarningList(warnings) {
   const groups = new Map();
 
@@ -203,67 +251,65 @@ function comparisonStatusClass(value) {
   return `comparison-status comparison-status-${status}`;
 }
 
-function summarizeComparisonIssue(item) {
-  if (!item) {
-    return '';
-  }
+const COMPARISON_FIELD_LABELS = {
+  orcid: 'ORCID',
+  doi: 'DOI',
+  'repository-code': 'Repository URL',
+};
 
-  const fieldLabel = String(item.field ?? '').replace(/_/g, ' ');
-  if (item.status === 'different') {
-    return `${fieldLabel} is outdated`;
+function formatComparisonFieldLabel(field) {
+  const raw = String(field ?? '');
+  if (COMPARISON_FIELD_LABELS[raw]) {
+    return COMPARISON_FIELD_LABELS[raw];
   }
-
-  if (item.status === 'missing') {
-    return `${fieldLabel} is missing`;
-  }
-
-  if (item.status === 'cannot determine') {
-    return `${fieldLabel} cannot be determined from GitHub metadata`;
-  }
-
-  return '';
+  const text = raw.replace(/[_-]/g, ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function buildImportReviewSummary(importStatus) {
-  const warnings = [];
-  const recommendations = [];
-
-  const healthIssues = (importStatus.healthScan || []).filter((check) => check.status === 'warning' || check.status === 'error');
-  for (const issue of healthIssues) {
-    const text = String(issue.description || '').trim();
-    if (text) {
-      warnings.push(text);
-    }
-
-    const recommendation = String(issue.recommendation || '').trim();
-    if (recommendation) {
-      recommendations.push(recommendation);
-    }
-  }
-
-  const comparisonIssues = (importStatus.comparisons || []).filter((item) => item.status !== 'identical');
-  for (const issue of comparisonIssues) {
-    const text = summarizeComparisonIssue(issue);
-    if (text) {
-      warnings.push(text);
-    }
-
-    const recommendation = String(issue.recommendation || '').trim();
-    if (recommendation) {
-      recommendations.push(recommendation);
-    }
-  }
-
-  const uniqueWarnings = [...new Set(warnings)].filter(Boolean);
-  const uniqueRecommendations = [...new Set(recommendations)].filter(Boolean);
-  const healthy = uniqueWarnings.length === 0 && (importStatus.errors || []).length === 0;
-
-  return {
-    healthy,
-    warningCount: uniqueWarnings.length,
-    warnings: uniqueWarnings,
-    recommendations: uniqueRecommendations,
+  // Counts are taken per displayed card and broken down by source (metadata file checks, other
+  // health checks, field comparisons), so every number in the summary links to exactly the items
+  // it counts.
+  const breakdown = {
+    pass: { files: 0, health: 0, comparison: 0 },
+    warning: { files: 0, health: 0, comparison: 0 },
+    error: { files: 0, health: 0, comparison: 0 },
   };
+
+  for (const check of importStatus.healthScan || []) {
+    const status = String(check?.status ?? '').toLowerCase();
+    if (breakdown[status]) {
+      breakdown[status][isMetadataFileCheck(check) ? 'files' : 'health'] += 1;
+    }
+  }
+
+  for (const comparison of importStatus.comparisons || []) {
+    breakdown[comparison.status === 'identical' ? 'pass' : 'warning'].comparison += 1;
+  }
+
+  const total = (counts) => counts.files + counts.health + counts.comparison;
+  return {
+    passCount: total(breakdown.pass),
+    warningCount: total(breakdown.warning),
+    errorCount: total(breakdown.error),
+    breakdown,
+  };
+}
+
+function stripLeadingFileName(message, file) {
+  // Review messages repeat the file name ("CITATION.cff exists ..."); the line already shows it.
+  const text = String(message ?? '');
+  const prefix = file ? `${file} ` : '';
+  return prefix && text.startsWith(prefix) ? text.slice(prefix.length) : text;
+}
+
+const COMPARISON_FILE_GROUPS = [
+  { file: 'CITATION.cff', label: 'Citation File', id: 'comparison-citation-file' },
+  { file: '.zenodo.json', label: 'Zenodo JSON', id: 'comparison-zenodo-json' },
+];
+
+function isMetadataFileCheck(check) {
+  return /CITATION\.cff|\.zenodo\.json/.test(String(check?.title ?? ''));
 }
 
 function formatValidationSummary(errors) {
@@ -429,7 +475,7 @@ export default function App() {
   const [authorMergeNotice, setAuthorMergeNotice] = useState('');
   const [exportNotice, setExportNotice] = useState({ kind: '', message: '', details: [] });
   const [touchedFields, setTouchedFields] = useState({});
-  const [hasImportedMetadata, setHasImportedMetadata] = useState(false);
+  const [showValidationErrors, setShowValidationErrors] = useState(false);
   const [theme, setTheme] = useState(() => {
     if (typeof window === 'undefined') {
       return 'dark';
@@ -478,38 +524,45 @@ const shouldFocusMetadataFormRef = useRef(false);
   const normalizedMetadata = useMemo(() => normalizeMetadata(normalizedForm), [normalizedForm]);
   const validationErrors = useMemo(() => validateMetadata(normalizedForm, typeOptions), [normalizedForm]);
   const warningDisplayList = useMemo(
-    () => formatWarningList(importStatus.warnings),
+    () => formatWarningList(importStatus.warnings.filter((warning) => !isFileValidationWarning(warning))),
     [importStatus.warnings],
   );
-  const healthScanSummary = useMemo(() => {
-    const counts = { pass: 0, warning: 0, error: 0 };
-    for (const check of importStatus.healthScan) {
-      const status = String(check?.status ?? '').toLowerCase();
-      if (status === 'pass' || status === 'warning' || status === 'error') {
-        counts[status] += 1;
-      }
-    }
-    return counts;
-  }, [importStatus.healthScan]);
+  const fileValidationNotes = useMemo(
+    () => buildFileValidationNotes(importStatus.warnings),
+    [importStatus.warnings],
+  );
   const healthPassChecks = useMemo(
-    () => importStatus.healthScan.filter((check) => String(check?.status ?? '').toLowerCase() === 'pass'),
+    () => importStatus.healthScan.filter((check) => !isMetadataFileCheck(check) && String(check?.status ?? '').toLowerCase() === 'pass'),
     [importStatus.healthScan],
   );
   const healthWarningChecks = useMemo(
-    () => importStatus.healthScan.filter((check) => String(check?.status ?? '').toLowerCase() === 'warning'),
+    () => importStatus.healthScan.filter((check) => !isMetadataFileCheck(check) && String(check?.status ?? '').toLowerCase() === 'warning'),
     [importStatus.healthScan],
   );
   const healthErrorChecks = useMemo(
-    () => importStatus.healthScan.filter((check) => String(check?.status ?? '').toLowerCase() === 'error'),
+    () => importStatus.healthScan.filter((check) => !isMetadataFileCheck(check) && String(check?.status ?? '').toLowerCase() === 'error'),
+    [importStatus.healthScan],
+  );
+  const metadataFileChecks = useMemo(
+    () => importStatus.healthScan.filter(isMetadataFileCheck),
     [importStatus.healthScan],
   );
   const importReviewSummary = useMemo(
     () => buildImportReviewSummary(importStatus),
     [importStatus],
   );
-  const orcidActionsDisabled = importStatus.loading
-    || Object.values(orcidSuggestions).some((suggestion) => suggestion?.loading)
-    || Object.values(affiliationLookupStatus).some((status) => status?.loading);
+const orcidActionsDisabled = importStatus.loading
+  || Object.values(orcidSuggestions).some((suggestion) => suggestion?.loading)
+  || Object.values(affiliationLookupStatus).some((status) => status?.loading);
+
+const fileStateFindings = useMemo(
+  () => (Array.isArray(importStatus.review?.findings)
+    ? importStatus.review.findings.filter(
+        (finding) => finding.category === 'file-state' || finding.category === 'schema'
+      )
+    : []),
+  [importStatus.review],
+);
 
   const citationPreview = useMemo(() => toCitationCff(normalizedMetadata), [normalizedMetadata]);
   const zenodoPreview = useMemo(() => toZenodoJson(normalizedMetadata), [normalizedMetadata]);
@@ -551,6 +604,7 @@ const shouldFocusMetadataFormRef = useRef(false);
   }, [normalizedForm.repositoryCode, hasMetadataCore, hasValidationErrors]);
 
   function showValidationNotice(errors) {
+    setShowValidationErrors(true);
     const details = formatValidationSummary(errors);
     const missingFields = getValidationMissingFields(errors);
     setExportNotice({
@@ -568,6 +622,53 @@ const shouldFocusMetadataFormRef = useRef(false);
 
   function clearExportNotice() {
     setExportNotice({ kind: '', message: '', details: [] });
+  }
+
+  function jumpToSection(sectionId) {
+    if (typeof document === 'undefined') {
+      return;
+    }
+    const target = document.getElementById(sectionId);
+    if (!target) {
+      return;
+    }
+    const collapsed = target.closest('details');
+    if (collapsed) {
+      collapsed.open = true;
+    }
+    target.setAttribute('tabindex', '-1');
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function renderJumpLabel(label, sectionId, isAvailable) {
+    if (!isAvailable) {
+      return label;
+    }
+    return (
+      <button type="button" className="jump-link" onClick={() => jumpToSection(sectionId)}>
+        {label}
+      </button>
+    );
+  }
+
+  function renderCountBreakdown(counts, healthSectionId, comparisonSectionId) {
+    const parts = [
+      { key: 'files', count: counts.files, label: 'validation', sectionId: '' },
+      { key: 'health', count: counts.health, label: 'health', sectionId: healthSectionId },
+      { key: 'comparison', count: counts.comparison, label: 'comparison', sectionId: comparisonSectionId },
+    ].filter((part) => part.count > 0);
+
+    if (parts.length === 0) {
+      return '0';
+    }
+
+    return parts.map((part, index) => (
+      <span key={part.key}>
+        {index > 0 ? ', ' : ''}
+        {renderJumpLabel(`${part.count} ${part.label}`, part.sectionId, Boolean(part.sectionId))}
+      </span>
+    ));
   }
 
   function openReviewedMetadataInGenerator() {
@@ -678,6 +779,7 @@ const shouldFocusMetadataFormRef = useRef(false);
           ? current.authors.filter((_, i) => i !== index)
           : [createAuthor()],
     }));
+    setTouchedFields((current) => removeAuthorTouchedFields(current, index));
     setOrcidSuggestions((current) => {
       const next = {};
       for (const [key, value] of Object.entries(current)) {
@@ -848,18 +950,6 @@ const shouldFocusMetadataFormRef = useRef(false);
         return;
       }
 
-      if (!importedMeaningfulMetadata) {
-        setTouchedFields((current) => ({
-          ...current,
-          title: true,
-          authors: true,
-          license: true,
-          version: true,
-          typeOfWork: true,
-          publicationDate: true,
-        }));
-      }
-
       setImportStatus({
         loading: false,
         warnings: result.warnings,
@@ -869,17 +959,32 @@ const shouldFocusMetadataFormRef = useRef(false);
         comparisons: importedMeaningfulMetadata ? (Array.isArray(result.comparisons) ? result.comparisons : []) : [],
       });
 
-      setHasImportedMetadata(importedMeaningfulMetadata);
-
       if (result.errors.length === 0) {
-        setOrcidAffiliations(nextAffiliations);
-        setAffiliationLookupStatus({});
-        const merged = mergeAuthorsByOrcid(nextForm.authors);
-        nextForm.authors = merged.authors;
-        nextSuggestions = remapAuthorSuggestions(nextSuggestions, merged.keptIndexes, merged.indexMap);
-        setAuthorMergeNotice(merged.mergedCount
-          ? `Merged ${merged.mergedCount} duplicate author ${merged.mergedCount === 1 ? 'entry' : 'entries'} with the same ORCID.`
-          : '');
+setOrcidAffiliations(nextAffiliations);
+setAffiliationLookupStatus({});
+
+const merged = mergeAuthorsByOrcid(nextForm.authors);
+nextForm.authors = merged.authors;
+nextSuggestions = remapAuthorSuggestions(
+  nextSuggestions,
+  merged.keptIndexes,
+  merged.indexMap
+);
+
+setAuthorMergeNotice(
+  merged.mergedCount
+    ? `Merged ${merged.mergedCount} duplicate author ${
+        merged.mergedCount === 1 ? 'entry' : 'entries'
+      } with the same ORCID.`
+    : ''
+);
+
+setTouchedFields({});
+setShowValidationErrors(false);
+clearExportNotice();
+
+setForm(nextForm);
+setOrcidSuggestions(nextSuggestions);
         setForm(nextForm);
         setOrcidSuggestions(nextSuggestions);
       }
@@ -1312,12 +1417,12 @@ const shouldFocusMetadataFormRef = useRef(false);
         )}
 
         {activePage === 'generator' && importStatus.healthScan.length > 0 && (
-          <div className="export-notice export-notice-info" role="status" aria-live="polite">
-            <strong>Reviewed metadata loaded in editor.</strong>
+          <div className="feedback-block feedback-health" role="status" aria-live="polite">
+            <strong>Citation Health Scan Summary</strong>
             <ul>
-              <li>Warnings: {healthScanSummary.warning}</li>
-              <li>Passing checks: {healthScanSummary.pass}</li>
-              <li>Errors: {healthScanSummary.error}</li>
+              <li>Errors to fix: {importReviewSummary.errorCount}</li>
+              <li>Warnings to review: {importReviewSummary.warningCount}</li>
+              <li>Passing checks: {importReviewSummary.passCount}</li>
             </ul>
           </div>
         )}
@@ -1356,7 +1461,7 @@ const shouldFocusMetadataFormRef = useRef(false);
                 Open Full Citation Review
               </button>
             </div>
-            {(importStatus.errors.length > 0 || importStatus.warnings.length > 0) && (
+            {(importStatus.errors.length > 0 || warningDisplayList.length > 0 || fileProblemNotices.length > 0) && (
               <div className="import-feedback">
                 {importStatus.errors.length > 0 && (
                   <div className="feedback-block feedback-error">
@@ -1368,10 +1473,19 @@ const shouldFocusMetadataFormRef = useRef(false);
                     </ul>
                   </div>
                 )}
-                {importStatus.warnings.length > 0 && (
+                {(warningDisplayList.length > 0 || fileProblemNotices.length > 0) && (
                   <div className="feedback-block feedback-warning">
                     <strong>Import warnings</strong>
                     <ul>
+                      {fileProblemNotices.map((notice) => (
+                        <li key={`generator-file-${notice}`}>
+                          {notice} —{' '}
+                          <button type="button" className="jump-link" onClick={() => setActivePage('review')}>
+                            see Full Citation Review
+                          </button>
+                          .
+                        </li>
+                      ))}
                       {warningDisplayList.map((message, index) => (
                         <li key={`generator-warning-${index}`}>{message}</li>
                       ))}
@@ -1413,31 +1527,6 @@ const shouldFocusMetadataFormRef = useRef(false);
           </div>
           {(importStatus.errors.length > 0 || importStatus.warnings.length > 0 || importStatus.review || importStatus.healthScan.length > 0 || importStatus.comparisons.length > 0) && (
             <div className="import-feedback">
-              <div className="feedback-block feedback-summary">
-                <strong>Citation Review</strong>
-                <p className="review-summary">
-                  {importReviewSummary.healthy
-                    ? '✓ Repository metadata looks healthy'
-                    : `Warnings (${importReviewSummary.warningCount})`}
-                </p>
-                {importReviewSummary.warnings.length > 0 && (
-                  <ul>
-                    {importReviewSummary.warnings.map((item, index) => (
-                      <li key={`summary-warning-${index}`}>{item}</li>
-                    ))}
-                  </ul>
-                )}
-                {importReviewSummary.recommendations.length > 0 && (
-                  <>
-                    <p className="review-summary">Recommendations</p>
-                    <ul>
-                      {importReviewSummary.recommendations.map((item, index) => (
-                        <li key={`summary-recommendation-${index}`}>{item}</li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-              </div>
               {importStatus.errors.length > 0 && (
                 <div className="feedback-block feedback-error">
                   <strong>Import errors</strong>
@@ -1448,7 +1537,7 @@ const shouldFocusMetadataFormRef = useRef(false);
                   </ul>
                 </div>
               )}
-              {importStatus.warnings.length > 0 && (
+              {warningDisplayList.length > 0 && (
                 <div className="feedback-block feedback-warning">
                   <strong>Import warnings</strong>
                   <ul>
@@ -1458,46 +1547,84 @@ const shouldFocusMetadataFormRef = useRef(false);
                   </ul>
                 </div>
               )}
-              {importStatus.review && (
-                <div className="feedback-block feedback-review">
-                  <strong>Metadata review</strong>
+              {(importStatus.review || importStatus.healthScan.length > 0 || importStatus.comparisons.length > 0) && (
+                <div className="feedback-block feedback-health">
+                  <strong>Citation Health Scan Summary</strong>
                   <p className="review-summary">
-                    Correct: {importStatus.review.summary?.byStatus?.correct ?? 0} | Missing: {importStatus.review.summary?.byStatus?.missing ?? 0} | Outdated: {importStatus.review.summary?.byStatus?.outdated ?? 0} | Invalid: {importStatus.review.summary?.byStatus?.invalid ?? 0}
+                    <span className="review-label">File and schema validation{fileValidationStatus ? ':' : ''}</span>
+                    {fileValidationStatus ? ` ${fileValidationStatus}` : ''}
                   </p>
-                  {Array.isArray(importStatus.review.recommendations?.actions) && importStatus.review.recommendations.actions.length > 0 && (
+                  {fileStateFindings.length > 0 ? (
                     <ul>
-                      {importStatus.review.recommendations.actions.map((action, index) => (
-                        <li key={`review-action-${index}`}>{action}</li>
-                      ))}
+                      {fileStateFindings.map((finding, index) => {
+                        const comparisonTarget = comparisonFileTargets[finding.file];
+                        const errorDetails = (Array.isArray(finding.details) ? finding.details : [])
+                          .map((detail) => String(detail ?? '').trim().replace(/\.$/, ''))
+                          .filter(Boolean);
+                        // With itemized errors, show just "is invalid" on the main line.
+                        const fullText = stripLeadingFileName(finding.message, finding.file);
+                        const summaryText = (errorDetails.length > 0 ? fullText.replace(/:.*$/, '') : fullText).replace(/\.$/, '');
+                        const notes = fileValidationNotes[finding.file] || [];
+                        return (
+                          <li key={`file-finding-${finding.id || index}`}>
+                            [{formatReviewStatus(finding.status)} | {formatReviewAction(finding.action)}]
+                            {finding.file ? ` ${finding.file}:` : ''} {summaryText}
+                            {errorDetails.length > 0 || notes.length > 0 ? (
+                              <ul className="file-validation-notes">
+                                {errorDetails.map((detail, detailIndex) => (
+                                  <li key={`file-error-${finding.file}-${detailIndex}`}>{detail}</li>
+                                ))}
+                                {notes.map((note, noteIndex) => (
+                                  <li key={`file-note-${finding.file}-${noteIndex}`}>{note}</li>
+                                ))}
+                              </ul>
+                            ) : null}
+                            {comparisonTarget ? (
+                              <div className="file-validation-link">
+                                {renderJumpLabel('Field-by-Field Comparison', comparisonTarget, true)}
+                              </div>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : metadataFileChecks.length > 0 && (
+                    <ul className="health-list">
+                      {metadataFileChecks.map((check, index) => renderHealthCheckCard(check, `metadata-file-${index}`))}
                     </ul>
                   )}
-                  {Array.isArray(importStatus.review.findings) && importStatus.review.findings.length > 0 && (
-                    <ul>
-                      {importStatus.review.findings.map((finding, index) => (
-                        <li key={`review-finding-${finding.id || index}`}>
-                          [{formatReviewStatus(finding.status)} | {formatReviewAction(finding.action)}]
-                          {finding.file ? ` ${finding.file}:` : ''} {finding.message}
-                        </li>
-                      ))}
-                    </ul>
+                  <ul className="review-summary review-subheading review-count-list">
+                    <li>
+                      <span className="review-label">Errors to fix:</span>{' '}
+                      {renderCountBreakdown(importReviewSummary.breakdown.error, 'health-error-section', '')}
+                    </li>
+                    <li>
+                      <span className="review-label">Warnings to review:</span>{' '}
+                      {renderCountBreakdown(importReviewSummary.breakdown.warning, 'health-warning-section', 'comparison-review-section')}
+                    </li>
+                    <li>
+                      <span className="review-label">Passing checks:</span>{' '}
+                      {renderCountBreakdown(importReviewSummary.breakdown.pass, 'health-pass-section', 'comparison-identical-section')}
+                    </li>
+                  </ul>
+                  <p className="review-summary review-subheading">
+                    Import review never overwrites repository files automatically; you choose what to update.
+                  </p>
+                  {importStatus.healthScan.length > 0 && (
+                    <div className="actions">
+                      <button type="button" onClick={openReviewedMetadataInGenerator}>
+                        Open Reviewed Metadata In Editor
+                      </button>
+                    </div>
                   )}
                 </div>
               )}
-              {importStatus.healthScan.length > 0 && (
-                <div className="feedback-block feedback-health">
-                  <strong>Citation health scan</strong>
-                  <p className="review-summary">
-                    Passing checks: {healthScanSummary.pass} | Warnings to review: {healthScanSummary.warning} | Errors to fix: {healthScanSummary.error}
-                  </p>
-                  <div className="actions">
-                    <button type="button" onClick={openReviewedMetadataInGenerator}>
-                      Open Reviewed Metadata In Editor
-                    </button>
-                  </div>
-
+              {importStatus.healthScan.some((check) => !isMetadataFileCheck(check)) && (
+                <div className="feedback-block feedback-review">
+                  <strong>Metadata Review</strong>
                   {healthErrorChecks.length > 0 && (
-                    <div className="health-group">
-                      <h3>Errors (Fix first)</h3>
+                    <div className="health-group" id="health-error-section">
+                      <h3>Health check errors (fix)</h3>
                       <ul className="health-list">
                         {healthErrorChecks.map((check, index) => renderHealthCheckCard(check, `health-error-${index}`))}
                       </ul>
@@ -1505,8 +1632,8 @@ const shouldFocusMetadataFormRef = useRef(false);
                   )}
 
                   {healthWarningChecks.length > 0 && (
-                    <div className="health-group">
-                      <h3>Warnings (Recommended updates)</h3>
+                    <div className="health-group" id="health-warning-section">
+                      <h3>Health check warnings (review)</h3>
                       <ul className="health-list">
                         {healthWarningChecks.map((check, index) => renderHealthCheckCard(check, `health-warning-${index}`))}
                       </ul>
@@ -1514,31 +1641,52 @@ const shouldFocusMetadataFormRef = useRef(false);
                   )}
 
                   {healthPassChecks.length > 0 && (
-                    <div className="health-group">
-                      <h3>Done Well</h3>
+                    // Passing checks are collapsed by default; the summary link expands this section.
+                    <details className="health-group comparison-section-collapsible" id="health-pass-section">
+                      <summary><h3>Passing health checks ({healthPassChecks.length})</h3></summary>
                       <ul className="health-list">
                         {healthPassChecks.map((check, index) => renderHealthCheckCard(check, `health-pass-${index}`))}
                       </ul>
-                    </div>
+                    </details>
                   )}
                 </div>
               )}
-              {importStatus.comparisons.length > 0 && (
-                <div className="feedback-block feedback-comparison">
+              {comparisonSections.length > 0 && (
+                <div className="feedback-block feedback-comparison" id="comparison-section">
                   <strong>Field-by-field comparison (existing files vs live GitHub metadata)</strong>
-                  <ul className="comparison-list">
-                    {importStatus.comparisons.map((item, index) => (
-                      <li key={`comparison-${item.file}-${item.field}-${index}`} className="comparison-item">
-                        <div className="comparison-header">
-                          <strong>{item.file} - {item.field}</strong>
-                          <span className={comparisonStatusClass(item.status)}>{formatComparisonStatus(item.status)}</span>
-                        </div>
-                        <p><span>Current:</span> {item.currentValue || '(missing)'}</p>
-                        <p><span>GitHub:</span> {item.githubValue || '(cannot determine)'}</p>
-                        <p><span>Recommendation:</span> {item.recommendation}</p>
-                      </li>
-                    ))}
-                  </ul>
+                  {comparisonSections.map((section) => {
+                    const groupList = section.groups.map((group) => (
+                      <div key={group.id} id={group.id} className="comparison-file-group">
+                        <h4>{group.label}</h4>
+                        <ul className="comparison-list">
+                          {group.items.map((item, index) => (
+                            <li key={`comparison-${item.file}-${item.field}-${index}`} className="comparison-item">
+                              <div className="comparison-header">
+                                <strong>{formatComparisonFieldLabel(item.field)}</strong>
+                                <span className={comparisonStatusClass(item.status)}>{formatComparisonStatus(item.status)}</span>
+                              </div>
+                              <p><span>Current:</span> {item.currentValue || '(missing)'}</p>
+                              <p><span>GitHub:</span> {item.githubValue || '(cannot determine)'}</p>
+                              <p><span>Recommendation:</span> {item.recommendation}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ));
+
+                    // Identical fields are collapsed by default so differences stand out.
+                    return section.key === 'identical' ? (
+                      <details key={section.key} id={section.id} className="health-group comparison-section-collapsible">
+                        <summary><h3>{section.title} ({section.count})</h3></summary>
+                        {groupList}
+                      </details>
+                    ) : (
+                      <div key={section.key} id={section.id} className="health-group">
+                        <h3>{section.title} ({section.count})</h3>
+                        {groupList}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1558,6 +1706,7 @@ const shouldFocusMetadataFormRef = useRef(false);
               touchedFields={touchedFields}
               importedMetadataAvailable={hasImportedMetadata}
               orcidActionsDisabled={orcidActionsDisabled}
+              showValidationErrors={showValidationErrors}
               orcidSuggestions={orcidSuggestions}
               orcidAffiliations={orcidAffiliations}
               affiliationLookupStatus={affiliationLookupStatus}
