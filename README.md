@@ -143,21 +143,31 @@ treats everyone it finds as a *candidate* and lets you decide:
   **GitHub author candidates** panel. Each row says why the person was surfaced
   (commit count, last commit, source) and has a checkbox that adds or removes
   them from the author list.
-- For repositories that inherited history from another project, set **Ignore
-  contributions before** to a date. To stop at a point in time, such as a
-  release, also set **Ignore contributions after**; use both for a range.
+- For repositories that inherited history from another project, set an
+  **Ignore contributions before** date. Set **Ignore contributions after** to
+  stop at a point in time, such as a release. Use both fields to select a
+  range.
+
   Only contributors with commits in the selected range appear in the candidate
-  panel. Repository metadata authors are included only if they match a person
-  found in that range, retaining their original order and details. GitHub's
-  contributor counts are all-time, so the range is checked against the scanned
-  commit window and may miss eligible authors beyond it or authors whose names
-  cannot be matched. Review warnings and add missing authors manually. Fork
-  metadata is not used because it cannot reliably show where independent
-  development began.
-- GitHub profiles without a usable display name, or whose display name is just
-  the login, are skipped instead of using the account handle as a citation
-  author. Profile enrichment is limited to 25 candidates without a token (70 with
-  one), so add a token for deeper enrichment. Review names before exporting.
+  panel. Authors already read from `CITATION.cff`, `.zenodo.json`, or package
+  metadata are also candidates only when they match a person found in that
+  range. Existing metadata authors keep their original order and details.
+  GitHub contributor counts are all-time, so the importer checks the range
+  against the scanned commit window. It may miss eligible authors beyond that
+  window or authors whose names cannot be matched; review warnings and add
+  missing authors manually.
+
+  The importer does not use GitHub fork metadata to decide whether inherited
+  history belongs to the repository. A repository's parent or source may not
+  identify the point where independent development began, so dates provide a
+  more explicit range.
+
+- GitHub profiles are looked up to obtain a human display name and optional
+  profile details such as an affiliation or ORCID. Profiles are skipped when
+  they have no display name or the display name is only the GitHub username.
+  The profile lookup is limited to 25 candidates without a token and 70 with
+  one; add a token for more profile lookups. Review names and details before
+  exporting.
 
 ## Validation Behavior
 
