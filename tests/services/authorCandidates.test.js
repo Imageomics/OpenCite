@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { dedupeAuthors } from '../../src/services/githubImporterAuthors.js';
 import { buildAuthorCandidates, findMatchingAuthorIndex } from '../../src/services/githubImporterAuthorCandidates.js';
 import { scanCommitHistory } from '../../src/services/githubImporterCommitAuthors.js';
 import { resolveContributorSince, resolveContributorUntil } from '../../src/services/githubImporterContributors.js';
@@ -26,6 +27,57 @@ test('only the top contributors up to the limit are credited automatically', () 
     ['Alan Turing', false],
   ]);
   assert.match(candidates[0].reason, /GitHub contributor @ada · 50 commits/);
+});
+
+test('unidentified co-authors remain separate from namesakes with different ORCIDs', () => {
+  const contributors = [
+    contributor('Alex Smith', 'alex-one', 5, '0000-0002-1825-0097'),
+    contributor('Alex Smith', 'alex-two', 4, '0000-0002-1694-233X'),
+  ];
+  const build = (contributorCandidates) => buildAuthorCandidates({
+    contributorCandidates,
+    coAuthorNames: ['Alex Smith'],
+    autoCreditLimit: 0,
+    normalizeAuthor,
+  });
+
+  for (const candidates of [build(contributors), build([...contributors].reverse())]) {
+    assert.equal(candidates.length, 3);
+    const coAuthor = candidates.find((candidate) => candidate.sources.includes('co-author'));
+    assert.equal(coAuthor.orcid, '');
+    assert.equal(coAuthor.autoSelected, true);
+    assert.deepEqual(
+      candidates.filter((candidate) => candidate.sources.includes('github-contributor')).map((candidate) => candidate.orcid).sort(),
+      ['https://orcid.org/0000-0002-1694-233X', 'https://orcid.org/0000-0002-1825-0097'],
+    );
+    assert.equal(candidates.filter((candidate) => candidate.autoSelected).length, 1);
+  }
+});
+
+test('author deduplication preserves distinct names and ambiguous unidentified namesakes', () => {
+  const namesakes = [
+    normalizeAuthor({ name: 'Alex Smith' }),
+    normalizeAuthor({ name: 'Alex Smith', orcid: '0000-0002-1825-0097' }),
+    normalizeAuthor({ name: 'Alex Smith', orcid: '0000-0002-1694-233X' }),
+  ];
+  const results = [dedupeAuthors(namesakes), dedupeAuthors([...namesakes].reverse())];
+
+  for (const authors of results) {
+    assert.equal(authors.length, 3);
+    assert.deepEqual(authors.map((author) => author.orcid).sort(), [
+      '',
+      'https://orcid.org/0000-0002-1694-233X',
+      'https://orcid.org/0000-0002-1825-0097',
+    ]);
+  }
+
+  assert.deepEqual(
+    dedupeAuthors([
+      normalizeAuthor({ name: 'Jane Doe' }),
+      normalizeAuthor({ name: 'John Doe' }),
+    ]).map(fullName),
+    ['Jane Doe', 'John Doe'],
+  );
 });
 
 test('fallback author order follows contributor rank when names include initials', () => {

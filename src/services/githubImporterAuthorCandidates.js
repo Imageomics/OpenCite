@@ -263,6 +263,12 @@ export function buildAuthorCandidates({
     record.order = order;
   });
   records.sort((left, right) => {
+    const leftIsCoAuthor = left.source === 'co-author';
+    const rightIsCoAuthor = right.source === 'co-author';
+    if (leftIsCoAuthor !== rightIsCoAuthor) {
+      return Number(leftIsCoAuthor) - Number(rightIsCoAuthor);
+    }
+
     const leftIsInitial = firstGivenName(left.author).length === 1;
     const rightIsInitial = firstGivenName(right.author).length === 1;
     return Number(leftIsInitial) - Number(rightIsInitial) || left.order - right.order;

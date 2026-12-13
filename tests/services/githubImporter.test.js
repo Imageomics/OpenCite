@@ -1864,6 +1864,20 @@ test('mergeMetadata preserves primary author order before selected contributors'
   ]);
 });
 
+test('mergeMetadata preserves selected authors with different first names and the same initial', () => {
+  const metadata = mergeMetadata({
+    contributors: [
+      { givenNames: 'Jane', familyNames: 'Doe' },
+      { givenNames: 'John', familyNames: 'Doe' },
+    ],
+  });
+
+  assert.deepEqual(metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
+    'Jane Doe',
+    'John Doe',
+  ]);
+});
+
 test('bounded metadata matching retains author details without matching ambiguous initials', () => {
   const warnings = [];
   const metadata = mergeMetadata({
