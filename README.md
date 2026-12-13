@@ -129,45 +129,32 @@ that branch until the first workflow deployment succeeds.
 
 ### Choosing which GitHub contributors to credit
 
-GitHub contributor counts measure commit activity, not authorship, so OpenCite
-treats everyone it finds as a *candidate* and lets you decide:
+GitHub contributor counts measure commit activity, not authorship, so OpenCite treats everyone it finds as a *candidate* and lets you decide:
 
-- Authors listed in `CITATION.cff`, `.zenodo.json` or package metadata are
-  kept in their original order when no date range is set.
-- By default the top 5 contributors by commit count (and anyone named in a
-  `Co-authored-by` trailer within the selected date range) are added to the
-  author list. Change this with
-  **Authors to credit automatically** (0-50). Automated accounts never use a slot.
-- Contributors beyond that limit, plus human names found only in recent commit
-  history (up to 100 commits without a token, 1,000 with one), appear in the
-  **GitHub author candidates** panel. Each row says why the person was surfaced
-  (commit count, last commit, source) and has a checkbox that adds or removes
-  them from the author list.
-- For repositories that inherited history from another project, set an
-  **Ignore contributions before** date. Set **Ignore contributions after** to
-  stop at a point in time, such as a release. Use both fields to select a
-  range.
+- Authors listed in `CITATION.cff`, `.zenodo.json`, or package metadata are kept in their original order when no date range is set.
+- By default, the top 5 contributors by commit count and anyone named in a `Co-authored-by` trailer within the selected date range are added to the author list.
+  Change this with **Authors to credit automatically** (0-50). Automated accounts never use a slot.
+- Contributors beyond that limit, plus human names found only in recent commit history (up to 100 commits without a token and 1,000 with one), appear in the **GitHub author candidates** panel.
+  Each row says why the person was surfaced (commit count, last commit, or source) and has a checkbox that adds or removes them from the author list.
+- For repositories that inherited history from another project, set an **Ignore contributions before** date.
+  Set **Ignore contributions after** to stop at a point in time, such as a release.
+  Use both fields to select a range.
 
-  Only contributors with commits in the selected range appear in the candidate
-  panel. Authors already read from `CITATION.cff`, `.zenodo.json`, or package
-  metadata are also candidates only when they match a person found in that
-  range. Existing metadata authors keep their original order and details.
-  GitHub contributor counts are all-time, so the importer checks the range
-  against the scanned commit window. It may miss eligible authors beyond that
-  window or authors whose names cannot be matched; review warnings and add
-  missing authors manually.
+  Only contributors with commits in the selected range appear in the candidate panel.
+  Authors already read from `CITATION.cff`, `.zenodo.json`, or package metadata are also candidates only when they match a person found in that range.
+  Existing metadata authors keep their original order and details.
+  GitHub contributor counts are all-time, so the importer checks the selected range against the scanned commit window.
+  It may miss eligible authors beyond that window or authors whose names cannot be matched.
+  Review warnings and add missing authors manually.
 
-  The importer does not use GitHub fork metadata to decide whether inherited
-  history belongs to the repository. A repository's parent or source may not
-  identify the point where independent development began, so dates provide a
-  more explicit range.
+  The importer does not use GitHub fork metadata to decide whether inherited history belongs to the repository.
+  A repository's parent or source may not identify the point where independent development began, so dates provide a more explicit range.
 
-- GitHub profiles are looked up to obtain a human display name and optional
-  profile details such as an affiliation or ORCID. Profiles are skipped when
-  they have no display name or the display name is only the GitHub username.
-  The profile lookup is limited to 25 candidates without a token and 70 with
-  one; add a token for more profile lookups. Review names and details before
-  exporting.
+- GitHub profiles are looked up to obtain a human display name and optional profile details such as an affiliation or ORCID.
+  Profiles are skipped when they have no display name or their display name is only the GitHub username.
+  The profile lookup is limited to 25 candidates without a token and 70 with one.
+  Add a token for more profile lookups.
+  Review names and details before exporting.
 
 ## Validation Behavior
 
