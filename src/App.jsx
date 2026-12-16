@@ -481,6 +481,7 @@ export default function App() {
   });
   const importRequestIdRef = useRef(0);
   const metadataFormRef = useRef(null);
+  const exportNoticeRef = useRef(null);
   const shouldFocusMetadataFormRef = useRef(false);
 
   useEffect(() => {
@@ -502,6 +503,18 @@ export default function App() {
     target.focus({ preventScroll: true });
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [activePage]);
+
+  useEffect(() => {
+    if (exportNotice.kind !== 'validation') {
+      return;
+    }
+
+    const target = exportNoticeRef.current;
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start' });
+    }
+  }, [exportNotice]);
 
   function toggleTheme() {
     setTheme((current) => (current === 'light' ? 'dark' : 'light'));
@@ -656,10 +669,6 @@ export default function App() {
         : 'Some required values are missing or invalid. Review the highlighted fields below.',
       details: details.length > 0 ? details : ['Review the highlighted fields below.'],
     });
-
-    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
   }
 
   function clearExportNotice() {
@@ -1325,7 +1334,7 @@ export default function App() {
         </section>
 
         {activePage === 'generator' && exportNotice.kind === 'validation' && (
-          <div className="export-notice export-notice-warning" role="alert" aria-live="polite">
+          <div ref={exportNoticeRef} className="export-notice export-notice-warning" role="alert" aria-live="polite" tabIndex={-1}>
             <strong>{exportNotice.message}</strong>
             {exportNotice.details.length > 0 && (
               <ul>
