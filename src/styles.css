@@ -290,6 +290,7 @@ button.loading-button {
 
 .export-notice {
   margin-bottom: 20px;
+  scroll-margin-top: 16px;
   padding: 16px 18px;
   border-radius: 18px;
   border: 1px solid transparent;
@@ -309,6 +310,11 @@ button.loading-button {
 .export-notice-warning {
   background: var(--status-warning-bg);
   border-color: var(--status-warning-border);
+}
+
+.export-notice:focus {
+  outline: 2px solid var(--status-warning-text);
+  outline-offset: 3px;
 }
 
 .export-notice-info {

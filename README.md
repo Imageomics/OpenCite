@@ -132,6 +132,7 @@ that branch until the first workflow deployment succeeds.
 OpenCite validates metadata at multiple stages:
 
 - Form-level validation before export.
+- Blocked exports focus the validation message so missing or invalid fields are easy to find.
 - `CITATION.cff` and `.zenodo.json` content validation.
 - Comparison checks between repository/GitHub metadata and citation metadata.
 - Health checks that compare imported metadata with available repository/archive
