@@ -313,7 +313,7 @@ button.loading-button {
 }
 
 .export-notice:focus {
-  outline: 2px solid var(--status-warning-border);
+  outline: 2px solid var(--status-warning-text);
   outline-offset: 3px;
 }
 
