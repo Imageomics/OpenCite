@@ -45,12 +45,12 @@ test('unidentified co-authors remain separate from namesakes with different ORCI
     assert.equal(candidates.length, 3);
     const coAuthor = candidates.find((candidate) => candidate.sources.includes('co-author'));
     assert.equal(coAuthor.orcid, '');
-    assert.equal(coAuthor.autoSelected, true);
+    assert.equal(coAuthor.autoSelected, false);
     assert.deepEqual(
       candidates.filter((candidate) => candidate.sources.includes('github-contributor')).map((candidate) => candidate.orcid).sort(),
       ['https://orcid.org/0000-0002-1694-233X', 'https://orcid.org/0000-0002-1825-0097'],
     );
-    assert.equal(candidates.filter((candidate) => candidate.autoSelected).length, 1);
+    assert.equal(candidates.filter((candidate) => candidate.autoSelected).length, 0);
   }
 });
 
@@ -124,7 +124,7 @@ test('commit-history names are candidates but never credited automatically, and 
   const byName = Object.fromEntries(candidates.map((candidate) => [fullName(candidate), candidate]));
   assert.deepEqual(byName['Ada Lovelace'].sources, ['github-contributor', 'commit-history']);
   assert.equal(byName['Dana Example'].autoSelected, false);
-  assert.equal(byName['Pair Partner'].autoSelected, true);
+  assert.equal(byName['Pair Partner'].autoSelected, false);
   assert.equal(candidates.length, 3);
 });
 
@@ -309,11 +309,37 @@ test('abbreviated co-author names merge only when one full-name match exists', (
   assert.deepEqual(
     ambiguousMatches.map(({ givenNames, familyNames, sources }) => [`${givenNames} ${familyNames}`, sources]),
     [
-      ['J Doe', ['co-author']],
       ['Jane Doe', ['github-contributor']],
       ['John Doe', ['github-contributor']],
+      ['J Doe', ['co-author']],
     ]
   );
+});
+
+test('commit aliases use the GitHub login and missing profile names use commit names', () => {
+  const candidates = buildAuthorCandidates({
+    contributorCandidates: [
+      contributor('Matthew Thompson', 'matt', 10),
+      { author: null, login: 'graham', contributions: 3 },
+    ],
+    commitNames: [
+      { name: 'Matt Thompson', login: 'matt', commits: 2 },
+      { name: 'Graham Taylor', login: 'graham', commits: 1 },
+    ],
+    autoCreditLimit: 2,
+    normalizeAuthor,
+  });
+  assert.deepEqual(candidates.map(fullName), ['Matthew Thompson', 'Graham Taylor']);
+  assert.deepEqual(candidates.map((candidate) => candidate.autoSelected), [true, true]);
+  assert.equal(candidates[0].sources.includes('commit-history'), true);
+});
+
+test('candidate matching handles a unique shortened first name without merging ambiguous namesakes', () => {
+  const matt = normalizeAuthor({ name: 'Matt Thompson' });
+  const matthew = normalizeAuthor({ name: 'Matthew Thompson' });
+  const matthias = normalizeAuthor({ name: 'Matthias Thompson' });
+  assert.equal(findMatchingAuthorIndex([matthew], matt), 0);
+  assert.equal(findMatchingAuthorIndex([matthew, matthias], matt), -1);
 });
 
 test('date bounds exclude contributors with no activity inside the range', () => {

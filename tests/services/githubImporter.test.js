@@ -1335,7 +1335,7 @@ test('importGithubMetadata excludes AI bot co-authors and contributor accounts w
     });
 
     assert.equal(result.errors.length, 0);
-    assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Net' && !author.familyNames), true);
+    assert.equal(result.authorCandidates.some((author) => author.givenNames === 'Net' && !author.familyNames && !author.autoSelected), true);
     assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Claude' && author.familyNames === 'Fable'), false);
     assert.equal(result.metadata.authors.some((author) => author.givenNames === 'GitHub' && author.familyNames === 'Copilot'), false);
     assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Copilot' && author.familyNames === 'Coding Agent'), false);
@@ -1423,7 +1423,7 @@ test('importGithubMetadata ignores GitHub usernames in co-author names and prefe
     });
 
     assert.equal(result.errors.length, 0);
-    assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Jane' && author.familyNames === 'Doe'), true);
+    assert.equal(result.authorCandidates.some((author) => author.givenNames === 'Jane' && author.familyNames === 'Doe' && !author.autoSelected), true);
     assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Elizabeth' && author.familyNames === 'Campolongo'), true);
     assert.equal(result.metadata.authors.some((author) => /^egrace/i.test(author.givenNames ?? '') || /^egrace/i.test(author.familyNames ?? '')), false);
   } finally {
@@ -1503,7 +1503,7 @@ test('importGithubMetadata prefers commit co-author names over username fallback
     });
 
     assert.equal(result.errors.length, 0);
-    assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Jane' && author.familyNames === 'Doe'), true);
+    assert.equal(result.authorCandidates.some((author) => author.givenNames === 'Jane' && author.familyNames === 'Doe' && !author.autoSelected), true);
     assert.equal(result.metadata.authors.some((author) => /jane-doe-42/i.test(author.givenNames ?? '') || /jane-doe-42/i.test(author.familyNames ?? '')), false);
   } finally {
     globalThis.fetch = originalFetch;
@@ -1582,7 +1582,7 @@ test('importGithubMetadata includes co-authored contributor names from commit me
     });
 
     assert.equal(result.errors.length, 0);
-    assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Net' && !author.familyNames), true);
+    assert.equal(result.authorCandidates.some((author) => author.givenNames === 'Net' && !author.familyNames && !author.autoSelected), true);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -1658,7 +1658,7 @@ test('importGithubMetadata includes co-authored contributor names from recent hi
     });
 
     assert.equal(result.errors.length, 0);
-    assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Net' && author.familyNames === 'Zhang'), true);
+    assert.equal(result.authorCandidates.some((author) => author.givenNames === 'Net' && author.familyNames === 'Zhang' && !author.autoSelected), true);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -1741,7 +1741,7 @@ test('importGithubMetadata includes co-authored contributor names when a release
     });
 
     assert.equal(result.errors.length, 0);
-    assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Net' && author.familyNames === 'Zhang'), true);
+    assert.equal(result.authorCandidates.some((author) => author.givenNames === 'Net' && author.familyNames === 'Zhang' && !author.autoSelected), true);
     assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Claude' && author.familyNames === 'Fable'), false);
   } finally {
     globalThis.fetch = originalFetch;
@@ -1864,6 +1864,25 @@ test('mergeMetadata preserves primary author order before selected contributors'
   ]);
 });
 
+test('mergeMetadata keeps a citation name instead of duplicating a unique contributor nickname', () => {
+  const metadata = mergeMetadata({
+    citation: {
+      authors: [
+        { givenNames: 'Matthew J.', familyNames: 'Thompson', orcid: '0000-0003-0583-8585' },
+        { givenNames: 'Graham', familyNames: 'Taylor' },
+      ],
+    },
+    contributors: [
+      { givenNames: 'Matt', familyNames: 'Thompson' },
+      { givenNames: 'Graham', familyNames: 'Taylor' },
+      { givenNames: 'Ana', familyNames: 'Example' },
+    ],
+  });
+  assert.deepEqual(metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
+    'Matthew J. Thompson', 'Graham Taylor', 'Ana Example',
+  ]);
+});
+
 test('mergeMetadata preserves selected authors with different first names and the same initial', () => {
   const metadata = mergeMetadata({
     contributors: [
@@ -1878,7 +1897,7 @@ test('mergeMetadata preserves selected authors with different first names and th
   ]);
 });
 
-test('bounded metadata matching retains author details without matching ambiguous initials', () => {
+test('metadata authors are preserved even when commit candidates are ambiguous', () => {
   const warnings = [];
   const metadata = mergeMetadata({
     citation: {
@@ -1895,12 +1914,12 @@ test('bounded metadata matching retains author details without matching ambiguou
     warnings,
   });
 
-  assert.deepEqual(metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), ['Jane Doe']);
-  assert.equal(metadata.authors[0].orcid, '');
-  assert.equal(warnings.some((warning) => warning.code === 'metadata-authors-outside-scan'), true);
+  assert.deepEqual(metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), ['J. Doe', 'Jane Doe']);
+  assert.equal(metadata.authors[0].orcid, 'https://orcid.org/0000-0002-1825-0097');
+  assert.equal(warnings.some((warning) => warning.code === 'metadata-authors-outside-scan'), false);
 });
 
-test('importGithubMetadata bounds creators from repository files as well as contributor candidates', async () => {
+test('importGithubMetadata preserves repository authors when contributor dates are bounded', async () => {
   const originalFetch = globalThis.fetch;
   const citation = `cff-version: 1.2.0
 title: "Example"
@@ -1965,10 +1984,12 @@ authors:
     });
 
     assert.deepEqual(result.errors, []);
-    assert.deepEqual(result.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), ['Alice Example']);
+    assert.deepEqual(result.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
+      'Alice Example', 'Old Person', 'Zenodo Outside', 'Outside Package',
+    ]);
     assert.equal(result.metadata.authors[0].orcid, 'https://orcid.org/0000-0002-1825-0097');
     assert.deepEqual(result.authorCandidates.map((author) => `${author.givenNames} ${author.familyNames}`), ['Alice Example']);
-    assert.equal(result.warnings.some((warning) => warning.code === 'metadata-authors-outside-scan'), true);
+    assert.equal(result.warnings.some((warning) => warning.code === 'metadata-authors-outside-scan'), false);
 
     const withoutBounds = await importGithubMetadata('https://github.com/test-owner/test-repo', { lookupExternalDoi: false });
     assert.deepEqual(withoutBounds.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
@@ -1980,9 +2001,9 @@ authors:
       contributorSince: '2030-01-01',
       lookupExternalDoi: false,
     });
-    assert.deepEqual(emptyWindow.metadata.authors, []);
-    assert.equal(emptyWindow.warnings.some((warning) => warning.code === 'missing-authors'), true);
-    assert.equal(emptyWindow.warnings.some((warning) => warning.code === 'metadata-authors-outside-scan'), true);
+    assert.deepEqual(emptyWindow.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
+      'Alice Example', 'Old Person', 'Zenodo Outside', 'Outside Package',
+    ]);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -2059,7 +2080,9 @@ test('importGithubMetadata uses co-authors only from the date-filtered commit sc
     });
 
     assert.equal(result.errors.length, 0);
-    assert.deepEqual(result.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), ['Within Cutoff']);
+    assert.deepEqual(result.metadata.authors, []);
+    assert.equal(result.authorCandidates.some((author) => `${author.givenNames} ${author.familyNames}` === 'Within Cutoff'), true);
+    assert.equal(result.authorCandidates.some((author) => `${author.givenNames} ${author.familyNames}` === 'After Cutoff'), false);
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -159,6 +159,10 @@ async function fetchAllContributors(owner, repo, warnings, authToken, maxContrib
     contributors.push(...eligiblePageContributors);
 
     if (contributors.length >= maxContributors) {
+      if (contributors.length > maxContributors || pageContributors.length === GITHUB_PAGE_SIZE) {
+        addWarning(warnings, 'authors', 'contributor-profiles-limited',
+          `Looked up at most ${maxContributors} contributor profiles; additional contributors may be missing.`, { owner, repo });
+      }
       return contributors.sort(sortByContributionCount).slice(0, maxContributors);
     }
 
@@ -422,7 +426,7 @@ export async function fetchContributorAuthors({
     lookupAuthors: dedupeAuthors(normalizeAuthors(lookupAuthors)),
     githubLogins: contributors.map((contributor) => cleanString(contributor?.login ?? '').toLowerCase()).filter(Boolean),
     candidates: profiles
-      .filter((entry) => !entry?.excludedAutomated && entry?.author)
+      .filter((entry) => !entry?.excludedAutomated && entry?.contributor?.login)
       .map((entry) => ({
         author: entry.author,
         login: cleanString(entry.contributor?.login ?? ''),

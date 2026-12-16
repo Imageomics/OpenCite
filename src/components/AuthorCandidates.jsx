@@ -11,7 +11,7 @@ export function ContributorImportOptions({ limit, since, until, onLimitChange, o
     <fieldset className="contributor-options">
       <legend>GitHub contributor options</legend>
       <label>
-        <span>Authors to credit automatically</span>
+        <span>Top GitHub contributors to credit automatically</span>
         <input
           type="number"
           min="0"
@@ -30,9 +30,10 @@ export function ContributorImportOptions({ limit, since, until, onLimitChange, o
         <input type="date" value={until} min={since || undefined} onChange={(event) => onUntilChange(event.target.value)} />
       </label>
       <p className="import-note">
-        Everyone found is listed as a candidate you can add or remove. Set a date when a repository inherited
-        history from another project, or to stop at a release date. With dates set, repository metadata authors
-        are included only if matched to the scanned commits in that range; review and add any missing authors manually.
+        The limit counts top contributors, including anyone already listed as an author. Review all candidates:
+        commit activity is not authorship. Dates filter GitHub commits, not existing citation authors.
+        Only the most recent 100 commits (1,000 with a token) in the range are scanned; set an end date
+        to check an older period.
       </p>
     </fieldset>
   );
@@ -53,7 +54,7 @@ export function AuthorCandidates({ candidates, authors, since, until, onToggle }
         <p className="section-lede">
           {selectedCount} of {candidates.length} selected. Commit counts show activity, not authorship; check
           only the people who should be credited.
-          {since || until ? ` Only contributors with commits ${formatWindow(since, until)} are listed.` : ''}
+          {since || until ? ` Candidates are based on scanned commits ${formatWindow(since, until)}.` : ''}
         </p>
       </header>
       <ul className="candidate-list">

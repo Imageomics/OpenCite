@@ -22,12 +22,18 @@ function firstGivenNamesMatch(author, candidate) {
   const candidateFirst = firstGivenName(candidate);
   return authorFirst === candidateFirst
     || (authorFirst.length === 1 && candidateFirst.startsWith(authorFirst))
-    || (candidateFirst.length === 1 && authorFirst.startsWith(candidateFirst));
+    || (candidateFirst.length === 1 && authorFirst.startsWith(candidateFirst))
+    || (Math.min(authorFirst.length, candidateFirst.length) >= 4
+      && (authorFirst.startsWith(candidateFirst) || candidateFirst.startsWith(authorFirst)));
 }
 
 function authorNamesMatch(author, candidate) {
   return normalizedNameKey(author) === normalizedNameKey(candidate)
-    || (firstGivenNamesMatch(author, candidate) && authorsLikelyMatch(author, candidate));
+    || (firstGivenNamesMatch(author, candidate) && (
+      authorsLikelyMatch(author, candidate)
+      || (author.familyNames && candidate.familyNames
+        && author.familyNames.toLowerCase() === candidate.familyNames.toLowerCase())
+    ));
 }
 
 function candidateKey(author) {
@@ -83,6 +89,17 @@ export function findMatchingAuthorIndex(authors, candidate, candidates = []) {
 
   const identityPool = [...authors, ...candidates];
   const candidateFirst = firstGivenName(candidate);
+  for (const index of matchingIndexes) {
+    const author = authors[index];
+    const shorter = firstGivenName(author).length < candidateFirst.length ? author : candidate;
+    const variants = new Set(identityPool
+      .filter((other) => authorNamesMatch(shorter, other))
+      .map(firstGivenName)
+      .filter((name) => name !== firstGivenName(shorter)));
+    if (variants.size > 1 && firstGivenName(author) !== candidateFirst) {
+      return -1;
+    }
+  }
   if (candidateFirst.length === 1) {
     const distinctFullFirstNames = new Set(
       identityPool
@@ -97,6 +114,9 @@ export function findMatchingAuthorIndex(authors, candidate, candidates = []) {
 
   const ambiguousInitialMatch = matchingIndexes.some((index) => {
     const author = authors[index];
+    if (firstGivenName(author).length !== 1 && candidateFirst.length !== 1) {
+      return false;
+    }
     const matchingFullFirstNames = new Set(
       identityPool
         .filter((other) => authorNamesMatch(author, other))
@@ -112,6 +132,9 @@ export function findMatchingAuthorIndex(authors, candidate, candidates = []) {
   const exactNameMatches = matchingIndexes.filter((index) => normalizedNameKey(authors[index]) === normalizedNameKey(candidate));
   if (exactNameMatches.length === 1) {
     return exactNameMatches[0];
+  }
+  if (new Set(matchingIndexes.map((index) => firstGivenName(authors[index]))).size > 1) {
+    return -1;
   }
 
   const distinctOrcids = new Set(matchingIndexes.map((index) => normalizedOrcid(authors[index])).filter(Boolean));
@@ -152,6 +175,7 @@ export function buildAuthorCandidates({
   const windowLabel = formatWindow(since, until);
   const byKey = new Map();
   const byOrcid = new Map();
+  const byLogin = new Map();
 
   function upsert(author, { source, reason, autoSelected = false, order, ...details }) {
     if (!author) {
@@ -165,11 +189,20 @@ export function buildAuthorCandidates({
     }
 
     const sameNameCandidates = [...byKey.values()].filter((candidate) => authorNamesMatch(candidate, author));
+    const loginKey = String(details.login ?? '').toLowerCase();
     let existing = orcidKey ? byOrcid.get(orcidKey) : null;
+    if (!existing && loginKey) {
+      const loginMatch = byLogin.get(loginKey);
+      if (loginMatch && (!orcidKey || !normalizedOrcid(loginMatch) || normalizedOrcid(loginMatch) === orcidKey)) {
+        existing = loginMatch;
+      }
+    }
     if (!existing && sameNameCandidates.length === 1) {
       const sameNameCandidate = sameNameCandidates[0];
       const existingOrcid = normalizedOrcid(sameNameCandidate);
-      if (!orcidKey || !existingOrcid) {
+      const conflictingLogin = loginKey && sameNameCandidate.login
+        && loginKey !== sameNameCandidate.login.toLowerCase();
+      if ((!orcidKey || !existingOrcid) && !conflictingLogin) {
         existing = sameNameCandidate;
       }
     }
@@ -190,6 +223,9 @@ export function buildAuthorCandidates({
       }
       if (orcidKey) {
         byOrcid.set(orcidKey, existing);
+      }
+      if (loginKey) {
+        byLogin.set(loginKey, existing);
       }
       return;
     }
@@ -219,20 +255,23 @@ export function buildAuthorCandidates({
     if (orcidKey) {
       byOrcid.set(orcidKey, candidate);
     }
+    if (loginKey) {
+      byLogin.set(loginKey, candidate);
+    }
   }
 
-  const records = coAuthorNames.map((name) => ({
-    author: normalizeAuthor({ name }),
-    source: 'co-author',
-    reason: 'Named in a Co-authored-by trailer in recent commits',
-    autoSelected: true,
-  }));
+  const records = [];
 
   let credited = 0;
-  for (const { author, login, contributions } of contributorCandidates) {
+  for (const { author: profileAuthor, login, contributions } of contributorCandidates) {
     const hasWindow = Boolean(since || until);
     const recentCommits = hasWindow ? (loginCounts.get(String(login ?? '').toLowerCase()) ?? 0) : null;
     if (hasWindow && recentCommits === 0) {
+      continue;
+    }
+    const commitName = commitNames.find((entry) => entry.login && entry.login.toLowerCase() === String(login ?? '').toLowerCase());
+    const author = profileAuthor || (commitName ? normalizeAuthor({ name: commitName.name }) : null);
+    if (!author) {
       continue;
     }
 
@@ -249,13 +288,23 @@ export function buildAuthorCandidates({
     records.push({ author, source: 'github-contributor', reason: parts.join(' · '), autoSelected, login, contributions, recentCommits });
   }
 
-  for (const { name, commits, lastCommitDate } of commitNames) {
+  for (const name of coAuthorNames) {
+    records.push({
+      author: normalizeAuthor({ name }),
+      source: 'co-author',
+      reason: 'Named in a Co-authored-by trailer in scanned commits',
+      autoSelected: false,
+    });
+  }
+
+  for (const { name, login, commits, lastCommitDate } of commitNames) {
     const last = lastCommitDate ? ` · last ${lastCommitDate.split('T')[0]}` : '';
     records.push({
       author: normalizeAuthor({ name }),
       source: 'commit-history',
       reason: `Commit author name · ${plural(commits, 'scanned commit')}${last}`,
       commitHistoryCommits: commits,
+      ...(login ? { login } : {}),
     });
   }
 

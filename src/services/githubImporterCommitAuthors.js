@@ -80,24 +80,27 @@ export async function scanCommitHistory({
       const name = cleanString(commit?.commit?.author?.name ?? '');
       const login = cleanString(commit?.author?.login ?? '');
       for (const coAuthorName of extractCoAuthorNamesFromCommitMessage(commit?.commit?.message ?? '')) {
-        coAuthorNames.add(coAuthorName);
+        if (!knownLogins.has(coAuthorName.toLowerCase()) && coAuthorName.toLowerCase() !== login.toLowerCase()) {
+          coAuthorNames.add(coAuthorName);
+        }
       }
       if (commit?.author?.type && commit.author.type !== 'User') continue;
       if (login) {
         loginCounts.set(login.toLowerCase(), (loginCounts.get(login.toLowerCase()) ?? 0) + 1);
       }
       if (isUsableCommitName(name, login, knownLogins, cleanString)) {
-        const entry = names.get(name) ?? { name, login, commits: 0, lastCommitDate: '' };
+        const key = `${name.toLowerCase()}|${login.toLowerCase()}`;
+        const entry = names.get(key) ?? { name, login, commits: 0, lastCommitDate: '' };
         entry.commits += 1;
         if (date > entry.lastCommitDate) entry.lastCommitDate = date;
-        names.set(name, entry);
+        names.set(key, entry);
       }
     }
 
     if (commits.length < COMMIT_PAGE_SIZE) break;
     if (page >= maxPages) {
       addWarning(warnings, 'commit-authors', 'commit-author-scan-limited',
-        `Scanned the first ${page * COMMIT_PAGE_SIZE} commits for contributor author names.`,
+        `Scanned only the ${page * COMMIT_PAGE_SIZE} most recent commits${since || until ? ' in the selected date range' : ''}. Earlier contributors may be missing; set an end date to scan an older period.`,
         { owner, repo, scannedPages: page, scannedCommits: page * COMMIT_PAGE_SIZE });
       break;
     }

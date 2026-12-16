@@ -117,3 +117,16 @@ test('date bounds exclude out-of-range commits, contributor activity, and co-aut
   assert.deepEqual([...result.loginCounts], [['inside', 1], ['boundary', 1]]);
   assert.deepEqual(result.coAuthorNames, ['Inside Partner']);
 });
+
+test('known GitHub handles in trailers are not treated as author names', async () => {
+  const result = await scanCommitHistory({
+    owner: 'o', repo: 'r', knownGithubLogins: ['gwtaylor'],
+    initialCommits: [{
+      commit: { author: { name: 'Graham Taylor' }, message: 'Work\n\nCo-authored-by: gwtaylor <g@example.com>' },
+      author: { login: 'gwtaylor', type: 'User' },
+    }],
+    warnings: [], cleanString, addWarning: () => {}, fetchOptionalJson: async () => [],
+  });
+  assert.deepEqual(result.coAuthorNames, []);
+  assert.deepEqual(result.names.map(({ name }) => name), ['Graham Taylor']);
+});

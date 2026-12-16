@@ -787,7 +787,6 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     contributors,
     contributorLookupAuthors,
     supplementalCitationAuthors,
-    boundedAuthorCandidates: hasContributorWindow ? authorCandidates : null,
     warnings,
   });
 
