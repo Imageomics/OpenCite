@@ -12,7 +12,7 @@ function normalizedOrcid(author) {
 function firstGivenName(author) {
   return String(author?.givenNames ?? '')
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/[^\p{L}\p{N}\p{M}\s]/gu, ' ')
     .trim()
     .split(/\s+/)[0] ?? '';
 }

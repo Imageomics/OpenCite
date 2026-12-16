@@ -170,6 +170,13 @@ test('findMatchingAuthorIndex treats a middle initial as the same person', () =>
   assert.equal(findMatchingAuthorIndex(authors, candidate('Dana Example')), -1);
 });
 
+test('findMatchingAuthorIndex keeps distinct Unicode given names separate', () => {
+  const selectedAuthor = normalizeAuthor({ name: '伟 王' });
+  const otherCandidate = normalizeAuthor({ name: '芳 王' });
+
+  assert.equal(findMatchingAuthorIndex([selectedAuthor], otherCandidate), -1);
+});
+
 test('findMatchingAuthorIndex matches a full first name to an unambiguous initial', () => {
   const authors = [{ givenNames: 'J.', familyNames: 'Doe', orcid: '' }];
 
