@@ -785,6 +785,7 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     packageMeta,
     readme,
     contributors,
+    authorCandidates,
     contributorLookupAuthors,
     supplementalCitationAuthors,
     warnings,

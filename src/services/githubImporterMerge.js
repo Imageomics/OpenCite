@@ -46,6 +46,7 @@ export function mergeMetadata({
   packageMeta,
   readme,
   contributors,
+  authorCandidates,
   contributorLookupAuthors,
   supplementalCitationAuthors = [],
 }) {
@@ -58,9 +59,17 @@ export function mergeMetadata({
   const authors = [
     ...primaryAuthors,
   ];
+  const candidatePool = Array.isArray(authorCandidates) ? authorCandidates : contributors;
   for (const contributor of normalizeAuthors(Array.isArray(contributors) ? contributors : [])) {
-    if (findMatchingAuthorIndex(authors, contributor, contributors) === -1) {
+    const existingIndex = findMatchingAuthorIndex(authors, contributor, candidatePool);
+    if (existingIndex === -1) {
       authors.push(contributor);
+    } else {
+      authors[existingIndex] = {
+        ...authors[existingIndex],
+        orcid: authors[existingIndex].orcid || contributor.orcid,
+        affiliation: authors[existingIndex].affiliation || contributor.affiliation,
+      };
     }
   }
   const keywords = normalizeKeywords(firstNonEmpty(citation?.keywords, zenodo?.keywords, packageMeta?.keywords, repo?.topics));

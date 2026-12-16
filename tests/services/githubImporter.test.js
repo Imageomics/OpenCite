@@ -1883,6 +1883,26 @@ test('mergeMetadata keeps a citation name instead of duplicating a unique contri
   ]);
 });
 
+test('mergeMetadata fills missing details on a matched metadata author', () => {
+  const metadata = mergeMetadata({
+    citation: {
+      authors: [{ givenNames: 'Matthew J.', familyNames: 'Thompson' }],
+    },
+    contributors: [{
+      givenNames: 'Matt',
+      familyNames: 'Thompson',
+      orcid: '0000-0002-1825-0097',
+      affiliation: 'Example University',
+    }],
+  });
+
+  assert.equal(metadata.authors.length, 1);
+  assert.equal(metadata.authors[0].givenNames, 'Matthew J.');
+  assert.equal(metadata.authors[0].familyNames, 'Thompson');
+  assert.equal(metadata.authors[0].orcid, 'https://orcid.org/0000-0002-1825-0097');
+  assert.equal(metadata.authors[0].affiliation, 'Example University');
+});
+
 test('mergeMetadata preserves selected authors with different first names and the same initial', () => {
   const metadata = mergeMetadata({
     contributors: [
@@ -1894,6 +1914,27 @@ test('mergeMetadata preserves selected authors with different first names and th
   assert.deepEqual(metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
     'Jane Doe',
     'John Doe',
+  ]);
+});
+
+test('mergeMetadata checks selected contributors against the full candidate pool', () => {
+  const jane = { givenNames: 'Jane', familyNames: 'Doe' };
+  const john = { givenNames: 'John', familyNames: 'Doe' };
+  const metadata = mergeMetadata({
+    citation: {
+      authors: [{ givenNames: 'J.', familyNames: 'Doe' }],
+    },
+    contributors: [jane],
+    authorCandidates: [
+      { ...jane, id: 'jane', login: 'jane' },
+      { ...john, id: 'john', login: 'john' },
+    ],
+    contributorLookupAuthors: [],
+  });
+
+  assert.deepEqual(metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
+    'J. Doe',
+    'Jane Doe',
   ]);
 });
 
