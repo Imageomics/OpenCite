@@ -233,7 +233,7 @@ export function buildAuthorCandidates({
       existing.affiliation ||= author.affiliation;
       Object.assign(existing, details);
       const updatedKey = candidateKey(existing);
-      if (updatedKey !== existing.id) {
+      if (updatedKey !== existing.id && !byKey.has(updatedKey)) {
         byKey.delete(existing.id);
         existing.id = updatedKey;
         byKey.set(updatedKey, existing);

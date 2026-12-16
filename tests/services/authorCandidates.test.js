@@ -312,6 +312,28 @@ test('candidate sources with middle-initial name variants merge', () => {
   assert.deepEqual(candidates[0].sources, ['github-contributor', 'commit-history']);
 });
 
+test('commit-history merging preserves collision-suffixed same-name candidates', () => {
+  const candidates = buildAuthorCandidates({
+    contributorCandidates: [
+      contributor('Alex Smith', 'alex-one', 5),
+      contributor('Alex Smith', 'alex-two', 4),
+    ],
+    commitNames: [
+      { name: 'Alex Smith', login: 'alex-one', commits: 2 },
+      { name: 'Alex Smith', login: 'alex-two', commits: 1 },
+    ],
+    autoCreditLimit: 2,
+    normalizeAuthor,
+  });
+
+  assert.equal(candidates.length, 2);
+  assert.deepEqual(candidates.map(({ login, autoSelected, sources }) => [login, autoSelected, sources]), [
+    ['alex-one', true, ['github-contributor', 'commit-history']],
+    ['alex-two', true, ['github-contributor', 'commit-history']],
+  ]);
+  assert.notEqual(candidates[0].id, candidates[1].id);
+});
+
 test('abbreviated co-author names merge only when one full-name match exists', () => {
   const uniqueMatch = buildAuthorCandidates({
     coAuthorNames: ['J. Doe'],
