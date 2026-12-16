@@ -9,6 +9,10 @@ function normalizedOrcid(author) {
   return normalizeOrcid(author?.orcid).toLowerCase();
 }
 
+function normalizedGithubLogin(author) {
+  return String(author?.githubLogin ?? author?.login ?? '').trim().toLowerCase();
+}
+
 function firstGivenName(author) {
   return String(author?.givenNames ?? '')
     .toLowerCase()
@@ -52,9 +56,22 @@ export function findMatchingAuthorIndex(authors, candidate, candidates = []) {
     }
   }
 
+  const candidateLogin = normalizedGithubLogin(candidate);
+  const hasConflictingLogin = candidateLogin && candidates.some((other) => {
+    const otherLogin = normalizedGithubLogin(other);
+    return otherLogin
+      && otherLogin !== candidateLogin
+      && authorNamesMatch(candidate, other);
+  });
+
   const matchingIndexes = authors.flatMap((author, index) => {
     const authorOrcid = normalizedOrcid(author);
     if (authorOrcid && orcid && authorOrcid !== orcid) {
+      return [];
+    }
+    const authorLogin = normalizedGithubLogin(author);
+    if ((authorLogin && candidateLogin && authorLogin !== candidateLogin)
+      || (!authorLogin && hasConflictingLogin)) {
       return [];
     }
     if (!authorNamesMatch(author, candidate)) {

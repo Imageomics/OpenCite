@@ -177,6 +177,28 @@ test('findMatchingAuthorIndex keeps distinct Unicode given names separate', () =
   assert.equal(findMatchingAuthorIndex([selectedAuthor], otherCandidate), -1);
 });
 
+test('findMatchingAuthorIndex uses GitHub login to distinguish same-name candidates', () => {
+  const selectedCandidate = {
+    ...normalizeAuthor({ name: 'Alex Smith' }),
+    id: 'alex-one',
+    login: 'Alex-One',
+  };
+  const otherCandidate = {
+    ...normalizeAuthor({ name: 'Alex Smith' }),
+    id: 'alex-two',
+    login: 'alex-two',
+  };
+  const selectedAuthor = {
+    ...normalizeAuthor({ name: 'Alex Smith' }),
+    githubLogin: 'alex-one',
+  };
+  const candidates = [selectedCandidate, otherCandidate];
+
+  assert.equal(findMatchingAuthorIndex([selectedAuthor], selectedCandidate, candidates), 0);
+  assert.equal(findMatchingAuthorIndex([selectedAuthor], otherCandidate, candidates), -1);
+  assert.equal(findMatchingAuthorIndex([normalizeAuthor({ name: 'Alex Smith' })], selectedCandidate, candidates), -1);
+});
+
 test('findMatchingAuthorIndex matches a full first name to an unambiguous initial', () => {
   const authors = [{ givenNames: 'J.', familyNames: 'Doe', orcid: '' }];
 

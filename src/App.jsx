@@ -352,17 +352,23 @@ function createBlankAuthor() {
   return { givenNames: '', familyNames: '', orcid: '', affiliation: '' };
 }
 
-function metadataToForm(metadata) {
+function metadataToForm(metadata, candidates = []) {
   return {
     title: String(metadata.title ?? ''),
     authors:
       Array.isArray(metadata.authors) && metadata.authors.length > 0
-        ? metadata.authors.map((author) => ({
-            givenNames: String(author.givenNames ?? ''),
-            familyNames: String(author.familyNames ?? ''),
-            orcid: String(author.orcid ?? ''),
-            affiliation: String(author.affiliation ?? ''),
-          }))
+        ? metadata.authors.map((author) => {
+            const matchingCandidates = candidates.filter((candidate) => (
+              findMatchingAuthorIndex([author], candidate, candidates) !== -1
+            ));
+            return {
+              givenNames: String(author.givenNames ?? ''),
+              familyNames: String(author.familyNames ?? ''),
+              orcid: String(author.orcid ?? ''),
+              affiliation: String(author.affiliation ?? ''),
+              githubLogin: matchingCandidates.length === 1 ? matchingCandidates[0].login ?? '' : '',
+            };
+          })
         : [createBlankAuthor()],
     license: String(metadata.license ?? ''),
     keywords: Array.isArray(metadata.keywords) ? metadata.keywords.join(', ') : '',
@@ -841,6 +847,7 @@ export default function App() {
         familyNames: candidate.familyNames,
         orcid: candidate.orcid ?? '',
         affiliation: candidate.affiliation ?? '',
+        githubLogin: candidate.login ?? '',
       };
       const [first] = current.authors;
       const onlyBlank = current.authors.length === 1 && !first.givenNames && !first.familyNames && !first.orcid;
@@ -993,7 +1000,7 @@ export default function App() {
         return;
       }
 
-      let nextForm = metadataToForm(result.metadata);
+      let nextForm = metadataToForm(result.metadata, result.authorCandidates);
       let nextSuggestions = {};
       const importedMeaningfulMetadata = hasMeaningfulMetadataValues(nextForm);
 
