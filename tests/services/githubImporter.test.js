@@ -1018,7 +1018,7 @@ test('importGithubMetadata ignores invalid .zenodo.json and still uses repositor
   }
 });
 
-test('importGithubMetadata includes contributor authors in addition to citation authors', async () => {
+test('importGithubMetadata offers contributors as unchecked candidates when citation authors exist', async () => {
   const originalFetch = globalThis.fetch;
 
   const citationText = `cff-version: 1.2.0\ntitle: "OpenCite"\nversion: "1.0.0"\ndate-released: "2025-01-02"\nrepository-code: "https://github.com/test-owner/test-repo"\nauthors:\n  - family-names: "Doe"\n    given-names: "Jane"\n`;
@@ -1102,8 +1102,14 @@ test('importGithubMetadata includes contributor authors in addition to citation 
     });
 
     assert.equal(result.errors.length, 0);
-    assert.equal(result.metadata.authors.some((author) => author.givenNames === 'Jane' && author.familyNames === 'Doe'), true);
-    assert.equal(result.metadata.authors.some((author) => author.givenNames === 'John' && author.familyNames === 'Smith'), true);
+    assert.deepEqual(result.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), ['Jane Doe']);
+    const john = result.authorCandidates.find((candidate) => candidate.givenNames === 'John' && candidate.familyNames === 'Smith');
+    assert.ok(john);
+    assert.equal(john.autoSelected, false);
+    assert.equal(result.authorCandidates.some((candidate) => candidate.autoSelected), false);
+    const note = result.warnings.find((warning) => warning.code === 'contributors-not-auto-credited');
+    assert.ok(note);
+    assert.match(note.message, /^Review GitHub author candidates; 1 GitHub contributor\(s\) are not listed in repository metadata files: John Smith\.$/);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -1939,7 +1945,6 @@ test('mergeMetadata checks selected contributors against the full candidate pool
 });
 
 test('metadata authors are preserved even when commit candidates are ambiguous', () => {
-  const warnings = [];
   const metadata = mergeMetadata({
     citation: {
       authors: [
@@ -1947,17 +1952,15 @@ test('metadata authors are preserved even when commit candidates are ambiguous',
         { givenNames: 'Jane', familyNames: 'Doe' },
       ],
     },
-    boundedAuthorCandidates: [
+    authorCandidates: [
       { givenNames: 'Jane', familyNames: 'Doe', id: 'jane' },
       { givenNames: 'John', familyNames: 'Doe', id: 'john' },
     ],
     contributorLookupAuthors: [],
-    warnings,
   });
 
   assert.deepEqual(metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), ['J. Doe', 'Jane Doe']);
   assert.equal(metadata.authors[0].orcid, 'https://orcid.org/0000-0002-1825-0097');
-  assert.equal(warnings.some((warning) => warning.code === 'metadata-authors-outside-scan'), false);
 });
 
 test('importGithubMetadata preserves repository authors when contributor dates are bounded', async () => {
@@ -2030,13 +2033,16 @@ authors:
     ]);
     assert.equal(result.metadata.authors[0].orcid, 'https://orcid.org/0000-0002-1825-0097');
     assert.deepEqual(result.authorCandidates.map((author) => `${author.givenNames} ${author.familyNames}`), ['Alice Example']);
-    assert.equal(result.warnings.some((warning) => warning.code === 'metadata-authors-outside-scan'), false);
+    const outsideRange = result.warnings.find((warning) => warning.code === 'metadata-authors-outside-range');
+    assert.ok(outsideRange);
+    assert.match(outsideRange.message, /^3 metadata author\(s\) remain credited but had no scanned commits from 2020-01-01 through 2020-12-31: Old Person, Zenodo Outside, Outside Package\.$/);
+    assert.equal(result.warnings.some((warning) => warning.code === 'contributors-not-auto-credited'), false);
 
     const withoutBounds = await importGithubMetadata('https://github.com/test-owner/test-repo', { lookupExternalDoi: false });
     assert.deepEqual(withoutBounds.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
       'Alice Example', 'Old Person', 'Zenodo Outside', 'Outside Package',
     ]);
-    assert.equal(withoutBounds.warnings.some((warning) => warning.code === 'metadata-authors-outside-scan'), false);
+    assert.equal(withoutBounds.warnings.some((warning) => warning.code === 'metadata-authors-outside-range'), false);
 
     const emptyWindow = await importGithubMetadata('https://github.com/test-owner/test-repo', {
       contributorSince: '2030-01-01',
@@ -2045,6 +2051,146 @@ authors:
     assert.deepEqual(emptyWindow.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
       'Alice Example', 'Old Person', 'Zenodo Outside', 'Outside Package',
     ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('importGithubMetadata enriches metadata authors from profiles outside the contributor date range', async () => {
+  const originalFetch = globalThis.fetch;
+  const citation = `cff-version: 1.2.0
+title: "Example"
+authors:
+  - family-names: "Person"
+    given-names: "Old"
+`;
+  const baseFetch = createImporterFetch({
+    filteredCommits: [
+      {
+        commit: {
+          author: { name: 'Alice Example', date: '2024-06-01T00:00:00Z' },
+          committer: { date: '2024-06-01T00:00:00Z' },
+          message: 'Feature',
+        },
+        author: { login: 'alice', type: 'User' },
+      },
+    ],
+    contributors: [
+      { login: 'old', type: 'User', contributions: 50 },
+      { login: 'alice', type: 'User', contributions: 20 },
+    ],
+  });
+  globalThis.fetch = async (url) => {
+    const value = String(url);
+    if (value.endsWith('/branches/main')) return jsonResponse({ name: 'main' });
+    if (value.includes('/git/trees/main?')) return jsonResponse({ tree: [{ path: 'CITATION.cff' }] });
+    if (value.endsWith('/contents/CITATION.cff?ref=main')) {
+      return jsonResponse({ encoding: 'base64', content: Buffer.from(citation).toString('base64') });
+    }
+    if (value.endsWith('/users/old')) {
+      return jsonResponse({
+        login: 'old',
+        type: 'User',
+        name: 'Old Person',
+        bio: 'ORCID: https://orcid.org/0000-0002-1694-233X',
+      });
+    }
+    return baseFetch(url);
+  };
+
+  try {
+    const result = await importGithubMetadata('https://github.com/test-owner/test-repo', {
+      contributorSince: '2024-01-01',
+      lookupExternalDoi: false,
+    });
+
+    assert.deepEqual(result.errors, []);
+    // Old Person has no commits in the range, so they are not a candidate...
+    assert.equal(result.authorCandidates.some((candidate) => candidate.familyNames === 'Person'), false);
+    // ...but remain a credited metadata author and still receive their profile ORCID.
+    const oldPerson = result.metadata.authors.find((author) => author.familyNames === 'Person');
+    assert.ok(oldPerson);
+    assert.equal(oldPerson.orcid, 'https://orcid.org/0000-0002-1694-233X');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('importGithubMetadata does not auto-credit contributors when metadata authors exist and explains the date range', async () => {
+  const originalFetch = globalThis.fetch;
+  const citation = `cff-version: 1.2.0
+title: "Example"
+authors:
+  - family-names: "Campolongo"
+    given-names: "Elizabeth G."
+  - family-names: "Thompson"
+    given-names: "Matthew J."
+  - family-names: "Zhang"
+    given-names: "Net"
+`;
+  const profiles = { egrace479: 'Elizabeth Campolongo', thompsonmj: 'Matt Thompson', beanbean9339: 'Isabella Lo' };
+  const baseFetch = createImporterFetch({
+    filteredCommits: [
+      {
+        commit: {
+          author: { name: 'Elizabeth Campolongo', date: '2025-12-01T00:00:00Z' },
+          committer: { date: '2025-12-01T00:00:00Z' },
+          message: 'Edit guide\n\nCo-authored-by: Matt Thompson <thompsonmj@users.noreply.github.com>',
+        },
+        author: { login: 'egrace479', type: 'User' },
+      },
+      {
+        commit: {
+          author: { name: 'Isabella Lo', date: '2025-12-02T00:00:00Z' },
+          committer: { date: '2025-12-02T00:00:00Z' },
+          message: 'Add page',
+        },
+        author: { login: 'beanbean9339', type: 'User' },
+      },
+    ],
+    contributors: [
+      { login: 'egrace479', type: 'User', contributions: 132 },
+      { login: 'thompsonmj', type: 'User', contributions: 17 },
+      { login: 'beanbean9339', type: 'User', contributions: 14 },
+    ],
+  });
+  globalThis.fetch = async (url) => {
+    const value = String(url);
+    if (value.endsWith('/branches/main')) return jsonResponse({ name: 'main' });
+    if (value.includes('/git/trees/main?')) return jsonResponse({ tree: [{ path: 'CITATION.cff' }] });
+    if (value.endsWith('/contents/CITATION.cff?ref=main')) {
+      return jsonResponse({ encoding: 'base64', content: Buffer.from(citation).toString('base64') });
+    }
+    const profileMatch = value.match(/\/users\/([^/?]+)$/);
+    if (profileMatch && profiles[profileMatch[1]]) {
+      return jsonResponse({ login: profileMatch[1], type: 'User', name: profiles[profileMatch[1]] });
+    }
+    return baseFetch(url);
+  };
+
+  try {
+    const result = await importGithubMetadata('https://github.com/test-owner/test-repo', {
+      contributorSince: '2025-11-16',
+      lookupExternalDoi: false,
+    });
+
+    assert.deepEqual(result.errors, []);
+    assert.deepEqual(result.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
+      'Elizabeth G. Campolongo', 'Matthew J. Thompson', 'Net Zhang',
+    ]);
+    assert.equal(result.authorCandidates.some((candidate) => candidate.autoSelected), false);
+
+    const notCredited = result.warnings.find((warning) => warning.code === 'contributors-not-auto-credited');
+    assert.ok(notCredited);
+    assert.match(notCredited.message, /^Review GitHub author candidates; 1 GitHub contributor\(s\) are not listed in repository metadata files: Isabella Lo\.$/);
+
+    // Matt Thompson is active in the range through a Co-authored-by trailer, so only Net Zhang is outside it.
+    const outsideRange = result.warnings.find((warning) => warning.code === 'metadata-authors-outside-range');
+    assert.ok(outsideRange);
+    assert.match(outsideRange.message, /^1 metadata author\(s\) remain credited but had no scanned commits since 2025-11-16: Net Zhang\.$/);
+
+    const withoutBounds = await importGithubMetadata('https://github.com/test-owner/test-repo', { lookupExternalDoi: false });
+    assert.equal(withoutBounds.warnings.some((warning) => warning.code === 'metadata-authors-outside-range'), false);
   } finally {
     globalThis.fetch = originalFetch;
   }

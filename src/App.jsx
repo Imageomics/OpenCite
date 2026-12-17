@@ -823,7 +823,17 @@ export default function App() {
     }));
     setForm((current) => ({
       ...current,
-      authors: current.authors.map((author, i) => (i === index ? { ...author, [field]: value } : author)),
+      authors: current.authors.map((author, i) => {
+        if (i !== index) {
+          return author;
+        }
+        const next = { ...author, [field]: value };
+        // A renamed author may no longer be the imported GitHub user, so drop the stale login link.
+        if ((field === 'givenNames' || field === 'familyNames') && next.githubLogin) {
+          next.githubLogin = '';
+        }
+        return next;
+      }),
     }));
   }
 

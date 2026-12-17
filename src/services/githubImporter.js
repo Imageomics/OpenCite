@@ -37,8 +37,8 @@ import {
 } from './githubImporterContributors.js';
 import { dedupeAuthors } from './githubImporterAuthors.js';
 import { scanCommitHistory } from './githubImporterCommitAuthors.js';
-import { buildAuthorCandidates } from './githubImporterAuthorCandidates.js';
-import { addCitationConsistencyWarnings, mergeMetadata } from './githubImporterMerge.js';
+import { buildAuthorCandidates, findMatchingAuthorIndex, formatWindow } from './githubImporterAuthorCandidates.js';
+import { addCitationConsistencyWarnings, collectPrimaryAuthors, mergeMetadata } from './githubImporterMerge.js';
 export { addCitationConsistencyWarnings, mergeMetadata };
 import {
   parseCargoToml,
@@ -749,7 +749,9 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     loginCounts: commitHistory.loginCounts,
     since: contributorSince,
     until: contributorUntil,
-    autoCreditLimit: contributorFallbackLimit,
+    // Provenance-file authors are authoritative: when they exist, GitHub contributors are
+    // offered for review only and never credited automatically.
+    autoCreditLimit: hasPrimaryAuthors ? 0 : contributorFallbackLimit,
     normalizeAuthor,
   });
   const autoCreditedAuthors = normalizeAuthors(
@@ -757,12 +759,12 @@ export async function importGithubMetadata(repoUrl, options = {}) {
   );
   const contributors = dedupeAuthors(autoCreditedAuthors);
   const hasContributorWindow = Boolean(contributorSince || contributorUntil);
-  const contributorLookupAuthors = hasContributorWindow
-    ? dedupeAuthors(normalizeAuthors(authorCandidates))
-    : dedupeAuthors([
-      ...contributorResult.lookupAuthors.filter(Boolean),
-      ...normalizeAuthors(commitHistory.coAuthorNames.map((name) => normalizeAuthor({ name }))),
-    ]);
+  // Enrichment uses all fetched profiles regardless of date range, so metadata authors
+  // outside the range still receive ORCID/affiliation details from their GitHub profile.
+  const contributorLookupAuthors = dedupeAuthors([
+    ...contributorResult.lookupAuthors.filter(Boolean),
+    ...normalizeAuthors(commitHistory.coAuthorNames.map((name) => normalizeAuthor({ name }))),
+  ]);
 
   if (!hasPrimaryAuthors && contributors.length > 0) {
     addWarning(
@@ -788,8 +790,41 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     authorCandidates,
     contributorLookupAuthors,
     supplementalCitationAuthors,
-    warnings,
   });
+
+  // Explain how provenance-file authors and auto-credited GitHub contributors were combined,
+  // since the candidate panel alone does not show why someone is on the author list.
+  const primaryAuthors = dedupeAuthors(collectPrimaryAuthors({ citation, zenodo, packageMeta, supplementalCitationAuthors }));
+  const formatAuthorNames = (list) => list.map((author) => [author.givenNames, author.familyNames].filter(Boolean).join(' ')).join(', ');
+  if (primaryAuthors.length > 0) {
+    const unlistedCandidates = authorCandidates.filter(
+      (candidate) => findMatchingAuthorIndex(primaryAuthors, candidate, authorCandidates) === -1,
+    );
+    if (unlistedCandidates.length > 0) {
+      addWarning(
+        warnings,
+        'authors',
+        'contributors-not-auto-credited',
+        `Review GitHub author candidates; ${unlistedCandidates.length} GitHub contributor(s) are not listed in repository metadata files: ${formatAuthorNames(unlistedCandidates)}.`,
+        { owner, repo },
+      );
+    }
+
+    if (hasContributorWindow) {
+      const outsideRange = primaryAuthors.filter(
+        (author) => !authorCandidates.some((candidate) => findMatchingAuthorIndex([author], candidate, authorCandidates) !== -1),
+      );
+      if (outsideRange.length > 0) {
+        addWarning(
+          warnings,
+          'authors',
+          'metadata-authors-outside-range',
+          `${outsideRange.length} metadata author(s) remain credited but had no scanned commits ${formatWindow(contributorSince, contributorUntil)}: ${formatAuthorNames(outsideRange)}.`,
+          { owner, repo },
+        );
+      }
+    }
+  }
 
   if (metadata.authors.length === 0) {
     addWarning(warnings, 'authors', 'missing-authors', 'No eligible author names found in repository metadata or scanned commit history.', { owner, repo });

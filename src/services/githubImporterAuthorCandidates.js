@@ -161,13 +161,15 @@ export function findMatchingAuthorIndex(authors, candidate, candidates = []) {
   return matchingIndexes[0] ?? -1;
 }
 
+// Describes the contribution date range as "since X", "through Y", or "from X through Y".
+// Both dates are inclusive: the scan includes commits made on the start and end dates.
 export function formatWindow(since, until) {
   const from = since ? since.split('T')[0] : '';
   const to = until ? until.split('T')[0] : '';
   if (from && to) {
-    return `between ${from} and ${to}`;
+    return `from ${from} through ${to}`;
   }
-  return from ? `since ${from}` : `until ${to}`;
+  return from ? `since ${from}` : `through ${to}`;
 }
 
 function plural(count, word) {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { dedupeAuthors } from '../../src/services/githubImporterAuthors.js';
-import { buildAuthorCandidates, findMatchingAuthorIndex } from '../../src/services/githubImporterAuthorCandidates.js';
+import { buildAuthorCandidates, findMatchingAuthorIndex, formatWindow } from '../../src/services/githubImporterAuthorCandidates.js';
 import { scanCommitHistory } from '../../src/services/githubImporterCommitAuthors.js';
 import { resolveContributorSince, resolveContributorUntil } from '../../src/services/githubImporterContributors.js';
 import { cleanString, normalizeAuthor } from '../../src/services/githubImporterUtils.js';
@@ -405,7 +405,7 @@ test('date bounds exclude contributors with no activity inside the range', () =>
 
   assert.deepEqual(candidates.map(fullName), ['Early Author']);
   assert.equal(candidates[0].autoSelected, true);
-  assert.match(candidates[0].reason, /3 between 2020-01-01 and 2021-12-31/);
+  assert.match(candidates[0].reason, /3 from 2020-01-01 through 2021-12-31/);
 
   const untilOnly = buildAuthorCandidates({
     contributorCandidates: [contributor('Late Author', 'late', 9)],
@@ -426,4 +426,10 @@ test('commit scans send the until filter and an end date is inclusive of that da
 
   assert.deepEqual(urls, ['https://api.github.com/repos/o/r/commits?per_page=100&sha=main&until=2021-12-31T23%3A59%3A59.999Z']);
   assert.equal(resolveContributorUntil('not a date'), '');
+});
+
+test('formatWindow describes start-only, end-only, and bounded date ranges', () => {
+  assert.equal(formatWindow('2025-11-16T00:00:00Z', ''), 'since 2025-11-16');
+  assert.equal(formatWindow('', '2025-11-16T23:59:59.999Z'), 'through 2025-11-16');
+  assert.equal(formatWindow('2025-01-01T00:00:00Z', '2025-11-16T23:59:59.999Z'), 'from 2025-01-01 through 2025-11-16');
 });
