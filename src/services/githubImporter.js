@@ -759,12 +759,12 @@ export async function importGithubMetadata(repoUrl, options = {}) {
   );
   const contributors = dedupeAuthors(autoCreditedAuthors);
   const hasContributorWindow = Boolean(contributorSince || contributorUntil);
-  // Enrichment uses all fetched profiles regardless of date range, so metadata authors
-  // outside the range still receive ORCID/affiliation details from their GitHub profile.
-  const contributorLookupAuthors = dedupeAuthors([
-    ...contributorResult.lookupAuthors.filter(Boolean),
-    ...normalizeAuthors(commitHistory.coAuthorNames.map((name) => normalizeAuthor({ name }))),
-  ]);
+  const contributorLookupAuthors = hasContributorWindow
+    ? dedupeAuthors(normalizeAuthors(authorCandidates))
+    : dedupeAuthors([
+      ...contributorResult.lookupAuthors.filter(Boolean),
+      ...normalizeAuthors(commitHistory.coAuthorNames.map((name) => normalizeAuthor({ name }))),
+    ]);
 
   if (!hasPrimaryAuthors && contributors.length > 0) {
     addWarning(
@@ -811,9 +811,12 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     }
 
     if (hasContributorWindow) {
-      const outsideRange = primaryAuthors.filter(
-        (author) => !authorCandidates.some((candidate) => findMatchingAuthorIndex([author], candidate, authorCandidates) !== -1),
+      // Match each candidate against all metadata authors so an ambiguous commit name
+      // (e.g. "J. Doe" with Jane and John Doe listed) does not count as activity for either.
+      const activeIndexes = new Set(
+        authorCandidates.map((candidate) => findMatchingAuthorIndex(primaryAuthors, candidate, authorCandidates)),
       );
+      const outsideRange = primaryAuthors.filter((_author, index) => !activeIndexes.has(index));
       if (outsideRange.length > 0) {
         addWarning(
           warnings,

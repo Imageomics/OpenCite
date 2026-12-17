@@ -2056,29 +2056,28 @@ authors:
   }
 });
 
-test('importGithubMetadata enriches metadata authors from profiles outside the contributor date range', async () => {
+test('importGithubMetadata does not count an ambiguous commit name as activity for multiple metadata authors', async () => {
   const originalFetch = globalThis.fetch;
   const citation = `cff-version: 1.2.0
 title: "Example"
 authors:
-  - family-names: "Person"
-    given-names: "Old"
+  - family-names: "Doe"
+    given-names: "Jane"
+  - family-names: "Doe"
+    given-names: "John"
 `;
   const baseFetch = createImporterFetch({
     filteredCommits: [
       {
         commit: {
-          author: { name: 'Alice Example', date: '2024-06-01T00:00:00Z' },
+          author: { name: 'J. Doe', date: '2024-06-01T00:00:00Z' },
           committer: { date: '2024-06-01T00:00:00Z' },
           message: 'Feature',
         },
-        author: { login: 'alice', type: 'User' },
+        author: { login: 'jdoe', type: 'User' },
       },
     ],
-    contributors: [
-      { login: 'old', type: 'User', contributions: 50 },
-      { login: 'alice', type: 'User', contributions: 20 },
-    ],
+    contributors: [{ login: 'jdoe', type: 'User', contributions: 10 }],
   });
   globalThis.fetch = async (url) => {
     const value = String(url);
@@ -2087,14 +2086,7 @@ authors:
     if (value.endsWith('/contents/CITATION.cff?ref=main')) {
       return jsonResponse({ encoding: 'base64', content: Buffer.from(citation).toString('base64') });
     }
-    if (value.endsWith('/users/old')) {
-      return jsonResponse({
-        login: 'old',
-        type: 'User',
-        name: 'Old Person',
-        bio: 'ORCID: https://orcid.org/0000-0002-1694-233X',
-      });
-    }
+    if (value.endsWith('/users/jdoe')) return jsonResponse({ login: 'jdoe', type: 'User', name: 'J. Doe' });
     return baseFetch(url);
   };
 
@@ -2105,12 +2097,60 @@ authors:
     });
 
     assert.deepEqual(result.errors, []);
-    // Old Person has no commits in the range, so they are not a candidate...
-    assert.equal(result.authorCandidates.some((candidate) => candidate.familyNames === 'Person'), false);
-    // ...but remain a credited metadata author and still receive their profile ORCID.
-    const oldPerson = result.metadata.authors.find((author) => author.familyNames === 'Person');
-    assert.ok(oldPerson);
-    assert.equal(oldPerson.orcid, 'https://orcid.org/0000-0002-1694-233X');
+    const outsideRange = result.warnings.find((warning) => warning.code === 'metadata-authors-outside-range');
+    assert.ok(outsideRange);
+    assert.match(outsideRange.message, /^2 metadata author\(s\) remain credited but had no scanned commits since 2024-01-01: Jane Doe, John Doe\.$/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('importGithubMetadata does not give a fallback author the ORCID of an out-of-range namesake', async () => {
+  const originalFetch = globalThis.fetch;
+  const baseFetch = createImporterFetch({
+    filteredCommits: [
+      {
+        commit: {
+          author: { name: 'Alex Smith', date: '2024-06-01T00:00:00Z' },
+          committer: { date: '2024-06-01T00:00:00Z' },
+          message: 'Feature',
+        },
+        author: { login: 'alex-recent', type: 'User' },
+      },
+    ],
+    contributors: [
+      { login: 'alex-upstream', type: 'User', contributions: 500 },
+      { login: 'alex-recent', type: 'User', contributions: 10 },
+    ],
+  });
+  globalThis.fetch = async (url) => {
+    const value = String(url);
+    if (value.endsWith('/users/alex-upstream')) {
+      return jsonResponse({
+        login: 'alex-upstream',
+        type: 'User',
+        name: 'Alex Smith',
+        company: 'Upstream Lab',
+        bio: 'ORCID: https://orcid.org/0000-0002-1825-0097',
+      });
+    }
+    if (value.endsWith('/users/alex-recent')) {
+      return jsonResponse({ login: 'alex-recent', type: 'User', name: 'Alex Smith' });
+    }
+    return baseFetch(url);
+  };
+
+  try {
+    const result = await importGithubMetadata('https://github.com/test-owner/test-repo', {
+      inspectRepositoryFiles: false,
+      contributorSince: '2024-01-01',
+      lookupExternalDoi: false,
+    });
+
+    assert.deepEqual(result.errors, []);
+    assert.deepEqual(result.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), ['Alex Smith']);
+    assert.equal(result.metadata.authors[0].orcid, '');
+    assert.equal(result.metadata.authors[0].affiliation, '');
   } finally {
     globalThis.fetch = originalFetch;
   }
