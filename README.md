@@ -127,6 +127,35 @@ that branch until the first workflow deployment succeeds.
 5. Imported author lists include contributor-based context and are deduplicated.
 6. Review, adjust, and regenerate metadata files before release.
 
+### Choosing which GitHub contributors to credit
+
+GitHub contributor counts measure commit activity, not authorship, so OpenCite treats everyone it finds as a *candidate* and lets you decide:
+
+- Authors listed in `CITATION.cff`, `.zenodo.json`, or package metadata are kept in their original order, regardless of the date range.
+- By default, the top 5 eligible contributors by all-time commit count are added to the author list.
+  Change this with **Top GitHub contributors to credit automatically** (0-50). The limit includes contributors already listed as authors. Automated accounts never use a slot; co-authors are candidates for review.
+- Discovered contributors beyond that limit, plus human names found only in recent commit history (up to 100 commits without a token and 1,000 with one), appear in the **GitHub author candidates** panel.
+  Each row says why the person was surfaced (commit count, last commit, or source) and has a checkbox that adds or removes them from the author list.
+- For repositories that inherited history from another project, set an **Ignore contributions before** date.
+  Set **Ignore contributions after** to stop at a point in time, such as a release.
+  Use both fields to select a range.
+
+  Only contributors with commits in the selected range appear in the candidate panel.
+  Existing metadata authors remain credited even when they are not found in that range.
+  GitHub contributor counts are all-time, so the importer checks the selected range against the scanned commit window.
+  It may miss eligible authors beyond that window or authors whose names cannot be matched.
+  The scan starts with the most recent commits in the range; set an end date to inspect an older period.
+  Review warnings and add missing authors manually.
+
+  The importer does not use GitHub fork metadata to decide whether inherited history belongs to the repository.
+  A repository's parent or source may not identify the point where independent development began, so dates provide a more explicit range.
+
+- GitHub profiles are looked up to obtain a human display name and optional profile details such as an affiliation or ORCID.
+  When a profile has no human display name, a name from a scanned commit can be used instead.
+  The profile lookup is limited to 25 candidates without a token and 70 with one.
+  Add a token for more profile lookups.
+  Name matching is heuristic; review names, possible duplicates, and details before exporting.
+
 ## Validation Behavior
 
 OpenCite validates metadata at multiple stages:
