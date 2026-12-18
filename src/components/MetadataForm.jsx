@@ -212,7 +212,8 @@ export function MetadataForm({
             </ul>
             {possibleDuplicates.some(({ sameOrcid }) => sameOrcid) && (
               <OrcidMergeControls
-                key={JSON.stringify(form.authors)}
+                // Reset choices only when the conflicts themselves change.
+                key={JSON.stringify(orcidMergeConflicts)}
                 conflicts={orcidMergeConflicts}
                 disabled={orcidActionsDisabled}
                 onMerge={mergeDuplicateAuthors}

@@ -123,7 +123,9 @@ export async function importCachedGithubMetadata(repoUrl, options = {}, {
       'rate-limited',
       'request-failed',
       'parse-failed',
-      'contributor-names-unavailable',
+      // 'contributor-names-unavailable' is intentionally absent: failed profile
+      // fetches already raise 'rate-limited'/'request-failed', and a contributor
+      // with no GitHub display name will not change on retry.
       'citation-file-invalid',
       'citation-file-skipped',
       'zenodo-file-invalid',

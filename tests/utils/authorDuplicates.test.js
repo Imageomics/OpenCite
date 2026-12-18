@@ -103,3 +103,23 @@ test('offers valid ORCIDs from possible duplicate rows for explicit review', () 
   assert.deepEqual(existingAuthorOrcidSuggestions(authors, 1, pairs), []);
   assert.equal(authors[0].orcid, '');
 });
+
+test('does not treat different first names with the same initial as duplicates', () => {
+  const authors = [
+    { givenNames: 'John', familyNames: 'Smith', orcid: '' },
+    { givenNames: 'Jane', familyNames: 'Smith', orcid: '0000-0002-1825-0097' },
+    { givenNames: 'J.', familyNames: 'Smith', orcid: '' },
+  ];
+  const pairs = findPossibleAuthorDuplicates(authors).map(({ left, right }) => `${left}-${right}`);
+  assert.deepEqual(pairs, ['0-2', '1-2']);
+  assert.deepEqual(existingAuthorOrcidSuggestions(authors, 0, findPossibleAuthorDuplicates(authors)), []);
+});
+
+test('offers ORCIDs from duplicate rows in canonical form', () => {
+  const authors = [
+    { givenNames: 'Jane', familyNames: 'Doe', orcid: '' },
+    { givenNames: 'Jane', familyNames: 'Doe', orcid: '0000-0002-1694-233x' },
+  ];
+  const [suggestion] = existingAuthorOrcidSuggestions(authors, 0, findPossibleAuthorDuplicates(authors));
+  assert.equal(suggestion.orcid, 'https://orcid.org/0000-0002-1694-233X');
+});

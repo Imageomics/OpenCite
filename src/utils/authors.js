@@ -7,7 +7,7 @@ export function givenNamesHavePrefix(left, right) {
   return a !== b && Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a));
 }
 
-function normalizeNameToken(value) {
+export function normalizeNameToken(value) {
   return String(value ?? '')
     .trim()
     .replace(/[\t ]+/g, ' ')
@@ -28,6 +28,7 @@ function authorMatchMetadata(author) {
     familyNames,
     givenFirst: givenTokens[0] ?? '',
     givenInitials: givenTokens.map((token) => token[0]).join(''),
+    givenIsInitials: givenTokens.length > 0 && givenTokens.every((token) => token.length === 1),
     familyLast: familyTokens[familyTokens.length - 1] ?? '',
     fullName: [givenNames, familyNames].filter(Boolean).join(' ').trim(),
   };
@@ -49,7 +50,13 @@ export function authorsLikelyMatch(sourceAuthor, contributorAuthor) {
     return true;
   }
 
-  if (source.givenInitials && contributor.givenInitials && source.givenInitials === contributor.givenInitials) {
+  // Initials only match when one side is written as initials ("J. Smith" vs
+  // "John Smith"); "John Smith" and "Jane Smith" are different people.
+  if (
+    source.givenInitials
+    && source.givenInitials === contributor.givenInitials
+    && (source.givenIsInitials || contributor.givenIsInitials)
+  ) {
     return true;
   }
 

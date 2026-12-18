@@ -3,17 +3,9 @@ import {
   normalizeAuthor,
   normalizeAuthors,
 } from './githubImporterUtils.js';
-import { authorsLikelyMatch } from '../utils/authors.js';
+import { authorsLikelyMatch, normalizeNameToken } from '../utils/authors.js';
 
 export { authorsLikelyMatch };
-
-function normalizeNameToken(value) {
-  return cleanString(value)
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 function authorAltNameKeys(author) {
   const givenNames = normalizeNameToken(author?.givenNames ?? '');

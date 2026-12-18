@@ -113,6 +113,13 @@ test('does not cache incomplete imports and reports unavailable storage', async 
     });
     assert.equal(storage.entries.size, 0);
 
+    await importCachedGithubMetadata(repo, {}, {
+      importer: async () => ({ ...partial, warnings: [{ code: 'contributor-names-unavailable' }] }),
+      now: 1_000,
+    });
+    assert.equal(storage.entries.size, 1);
+    storage.entries.clear();
+
     globalThis.sessionStorage.setItem = () => { throw new Error('Storage full'); };
     const result = await importCachedGithubMetadata(repo, {}, { importer: async () => ok('Complete'), now: 2_000 });
     assert.equal(result.metadata.title, 'Complete');

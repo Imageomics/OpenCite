@@ -121,7 +121,7 @@ export function existingAuthorOrcidSuggestions(authors, index, duplicates) {
     if (!orcid || seen.has(orcid)) return [];
     seen.add(orcid);
     return [{
-      orcid,
+      orcid: normalizeOrcid(author.orcid),
       label: [author.givenNames, author.familyNames].filter(Boolean).join(' '),
       affiliations: author.affiliation ? [author.affiliation] : [],
       source: 'author-list',

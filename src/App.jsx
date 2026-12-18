@@ -5,9 +5,8 @@ import { normalizeMetadata } from './metadata/normalizeMetadata.js';
 import { getDefaultReleaseTag } from './metadata/releaseTag.js';
 import { updateMetadataField } from './metadata/updateMetadataField.js';
 import { importCachedGithubMetadata } from './services/githubImportCache.js';
-import { createOrcidLookupController } from './services/orcidSearch.js';
 import { importGithubMetadata } from './services/githubImporter.js';
-import { pickPreferredOrcidCandidate, searchOrcidCandidates } from './services/orcidSearch.js';
+import { createOrcidLookupController } from './services/orcidSearch.js';
 import { APP_VERSION } from './services/appVersion.js';
 import { toCitationCff } from './services/citation.js';
 import { validateCitationCffText } from './services/citationValidation.js';
@@ -99,6 +98,12 @@ const PIPELINE_STEPS = [
 
 const WARNING_MESSAGE_MAX_LENGTH = 180;
 const INCOMPLETE_ORCID_SEARCH = 'Not all ORCID results could be checked. Refine the name and review suggestions manually.';
+
+function authorMergeNoticeText(mergedCount) {
+  return mergedCount
+    ? `Merged ${mergedCount} duplicate author ${mergedCount === 1 ? 'entry' : 'entries'} with the same ORCID.`
+    : '';
+}
 
 function truncateMessage(message, maxLength = WARNING_MESSAGE_MAX_LENGTH) {
   const normalized = String(message ?? '').replace(/\s+/g, ' ').trim();
@@ -489,13 +494,12 @@ export default function App() {
     return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   });
   const importRequestIdRef = useRef(0);
-const orcidLookupRef = useRef(null);
-if (!orcidLookupRef.current) {
-  orcidLookupRef.current = createOrcidLookupController();
-}
-
-const metadataFormRef = useRef(null);
-const shouldFocusMetadataFormRef = useRef(false);
+  const orcidLookupRef = useRef(null);
+  if (!orcidLookupRef.current) {
+    orcidLookupRef.current = createOrcidLookupController();
+  }
+  const metadataFormRef = useRef(null);
+  const shouldFocusMetadataFormRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -551,18 +555,77 @@ const shouldFocusMetadataFormRef = useRef(false);
     () => buildImportReviewSummary(importStatus),
     [importStatus],
   );
-const orcidActionsDisabled = importStatus.loading
-  || Object.values(orcidSuggestions).some((suggestion) => suggestion?.loading)
-  || Object.values(affiliationLookupStatus).some((status) => status?.loading);
+  const orcidActionsDisabled = importStatus.loading
+    || Object.values(orcidSuggestions).some((suggestion) => suggestion?.loading)
+    || Object.values(affiliationLookupStatus).some((status) => status?.loading);
+  const fileStateFindings = useMemo(
+    () => (Array.isArray(importStatus.review?.findings)
+      ? importStatus.review.findings.filter((finding) => finding.category === 'file-state' || finding.category === 'schema')
+      : []),
+    [importStatus.review],
+  );
+  // Generator page pointers for missing or invalid metadata files.
+  const fileProblemNotices = useMemo(
+    () => fileStateFindings
+      .filter((finding) => (finding.status === 'missing' || finding.status === 'invalid') && finding.file)
+      .map((finding) => `${finding.file} is ${finding.status}`),
+    [fileStateFindings],
+  );
+  // Heading suffix for "File and schema validation": problems first, otherwise the all-clear message.
+  const fileValidationStatus = useMemo(() => {
+    const countByStatus = (status) => fileStateFindings.filter((finding) => finding.status === status).length;
+    const missing = countByStatus('missing');
+    const invalid = countByStatus('invalid');
+    const problems = [];
+    if (missing > 0) {
+      problems.push(missing === 1 ? 'Missing File' : 'Missing Files');
+    }
+    if (invalid > 0) {
+      problems.push(invalid === 1 ? 'Invalid File' : 'Invalid Files');
+    }
+    if (problems.length > 0) {
+      return problems.join('; ');
+    }
+    return importStatus.review?.recommendations?.canKeepCurrentFiles
+      ? 'Metadata is already consistent with repository state.'
+      : '';
+  }, [fileStateFindings, importStatus.review]);
+  const comparisonSections = useMemo(() => {
+    const comparisons = importStatus.comparisons || [];
+    const knownFiles = new Set(COMPARISON_FILE_GROUPS.map((group) => group.file));
+    const fileGroups = [
+      ...COMPARISON_FILE_GROUPS,
+      { file: 'other', label: 'Other', id: 'comparison-other' },
+    ];
+    const belongsTo = (item, group) => (group.file === 'other' ? !knownFiles.has(item.file) : item.file === group.file);
 
-const fileStateFindings = useMemo(
-  () => (Array.isArray(importStatus.review?.findings)
-    ? importStatus.review.findings.filter(
-        (finding) => finding.category === 'file-state' || finding.category === 'schema'
-      )
-    : []),
-  [importStatus.review],
-);
+    return [
+      { key: 'review', id: 'comparison-review-section', title: 'Needs review', matches: (item) => item.status !== 'identical' },
+      { key: 'identical', id: 'comparison-identical-section', title: 'Identical', matches: (item) => item.status === 'identical' },
+    ].map((section) => {
+      const sectionItems = comparisons.filter(section.matches);
+      const groups = fileGroups
+        .map((group) => ({
+          ...group,
+          id: `${group.id}-${section.key}`,
+          items: sectionItems.filter((item) => belongsTo(item, group)),
+        }))
+        .filter((group) => group.items.length > 0);
+      return { ...section, count: sectionItems.length, groups };
+    }).filter((section) => section.count > 0);
+  }, [importStatus.comparisons]);
+  // Per-file jump target: the file's "Needs review" group if it has differences, otherwise its "Identical" group.
+  const comparisonFileTargets = useMemo(() => {
+    const targets = {};
+    for (const section of comparisonSections) {
+      for (const group of section.groups) {
+        if (!targets[group.file]) {
+          targets[group.file] = group.id;
+        }
+      }
+    }
+    return targets;
+  }, [comparisonSections]);
 
   const citationPreview = useMemo(() => toCitationCff(normalizedMetadata), [normalizedMetadata]);
   const zenodoPreview = useMemo(() => toZenodoJson(normalizedMetadata), [normalizedMetadata]);
@@ -779,7 +842,6 @@ const fileStateFindings = useMemo(
           ? current.authors.filter((_, i) => i !== index)
           : [createAuthor()],
     }));
-    setTouchedFields((current) => removeAuthorTouchedFields(current, index));
     setOrcidSuggestions((current) => {
       const next = {};
       for (const [key, value] of Object.entries(current)) {
@@ -960,33 +1022,15 @@ const fileStateFindings = useMemo(
       });
 
       if (result.errors.length === 0) {
-setOrcidAffiliations(nextAffiliations);
-setAffiliationLookupStatus({});
-
-const merged = mergeAuthorsByOrcid(nextForm.authors);
-nextForm.authors = merged.authors;
-nextSuggestions = remapAuthorSuggestions(
-  nextSuggestions,
-  merged.keptIndexes,
-  merged.indexMap
-);
-
-setAuthorMergeNotice(
-  merged.mergedCount
-    ? `Merged ${merged.mergedCount} duplicate author ${
-        merged.mergedCount === 1 ? 'entry' : 'entries'
-      } with the same ORCID.`
-    : ''
-);
-
-setTouchedFields({});
-setShowValidationErrors(false);
-clearExportNotice();
-
-setForm(nextForm);
-setOrcidSuggestions(nextSuggestions);
-        setForm(nextForm);
-        setOrcidSuggestions(nextSuggestions);
+        const merged = mergeAuthorsByOrcid(nextForm.authors);
+        setOrcidAffiliations(nextAffiliations);
+        setAffiliationLookupStatus({});
+        setAuthorMergeNotice(authorMergeNoticeText(merged.mergedCount));
+        setTouchedFields({});
+        setShowValidationErrors(false);
+        clearExportNotice();
+        setForm({ ...nextForm, authors: merged.authors });
+        setOrcidSuggestions(remapAuthorSuggestions(nextSuggestions, merged.keptIndexes, merged.indexMap));
       }
     } catch (error) {
       if (importRequestIdRef.current !== requestId) {
@@ -1090,17 +1134,30 @@ setOrcidSuggestions(nextSuggestions);
     }
   }
 
+  // Applies an author-list change, then merges rows that now share an ORCID.
+  // Updates are functional so suggestion/edit results that land between render
+  // and click are not overwritten; indexes are stable within a single event.
+  function commitAuthorMerge(merged, transformAuthors, resolutions) {
+    setForm((current) => ({
+      ...current,
+      authors: mergeAuthorsByOrcid(transformAuthors(current.authors), resolutions).authors,
+    }));
+    if (!merged.mergedCount) {
+      return;
+    }
+    setAffiliationLookupStatus({});
+    setOrcidSuggestions((current) => remapAuthorSuggestions(current, merged.keptIndexes, merged.indexMap));
+    setTouchedFields((current) => remapAuthorTouchedFields(current, merged.indexMap));
+    setAuthorMergeNotice(authorMergeNoticeText(merged.mergedCount));
+  }
+
   function mergeDuplicateAuthors(resolutions) {
     const merged = mergeAuthorsByOrcid(form.authors, resolutions);
     if (!merged.mergedCount) {
       setAuthorMergeNotice('Authors sharing an ORCID have conflicting details; review them manually before merging.');
       return;
     }
-    setAffiliationLookupStatus({});
-    setForm((current) => ({ ...current, authors: merged.authors }));
-    setOrcidSuggestions(remapAuthorSuggestions(orcidSuggestions, merged.keptIndexes, merged.indexMap));
-    setTouchedFields((current) => remapAuthorTouchedFields(current, merged.indexMap));
-    setAuthorMergeNotice(`Merged ${merged.mergedCount} duplicate author ${merged.mergedCount === 1 ? 'entry' : 'entries'} with the same ORCID.`);
+    commitAuthorMerge(merged, (authors) => authors, resolutions);
   }
 
   function applySuggestedOrcid(index, candidate) {
@@ -1110,27 +1167,12 @@ setOrcidSuggestions(nextSuggestions);
         [normalizeOrcid(candidate.orcid)]: candidate.affiliations,
       }));
     }
-    const authors = form.authors.map((author, i) => i === index ? { ...author, orcid: candidate.orcid } : author);
-    const suggestions = {
-      ...orcidSuggestions,
-      [index]: {
-        loading: false,
-        suggestions: [],
-        error: '',
-      },
-    };
-    const merged = mergeAuthorsByOrcid(authors);
-    if (merged.mergedCount) {
-      setAffiliationLookupStatus({});
-    }
-    setForm((current) => ({ ...current, authors: merged.authors }));
-    setOrcidSuggestions(merged.mergedCount
-      ? remapAuthorSuggestions(suggestions, merged.keptIndexes, merged.indexMap)
-      : suggestions);
-    if (merged.mergedCount) {
-      setTouchedFields((current) => remapAuthorTouchedFields(current, merged.indexMap));
-      setAuthorMergeNotice(`Merged ${merged.mergedCount} duplicate author ${merged.mergedCount === 1 ? 'entry' : 'entries'} with the same ORCID.`);
-    }
+    setOrcidSuggestions((current) => ({
+      ...current,
+      [index]: { loading: false, suggestions: [], error: '' },
+    }));
+    const withOrcid = (authors) => authors.map((author, i) => (i === index ? { ...author, orcid: candidate.orcid } : author));
+    commitAuthorMerge(mergeAuthorsByOrcid(withOrcid(form.authors)), withOrcid);
   }
 
   function handleDownloadCitation() {
@@ -1704,7 +1746,6 @@ setOrcidSuggestions(nextSuggestions);
               grantSuggestions={grantSuggestions}
               errors={validationErrors}
               touchedFields={touchedFields}
-              importedMetadataAvailable={hasImportedMetadata}
               orcidActionsDisabled={orcidActionsDisabled}
               showValidationErrors={showValidationErrors}
               orcidSuggestions={orcidSuggestions}

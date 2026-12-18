@@ -189,20 +189,25 @@ function getCandidateAffiliations(candidate) {
   return candidate?.affiliation ? [candidate.affiliation] : [];
 }
 
+// Candidate shares the first given name and family name (directly or via a
+// public other name), e.g. "Sam Lee" vs "Sam J. Lee".
+function firstGivenAndFamilyMatch(given, family, candidate) {
+  const sameFirstGiven = normalizeName(candidate.givenNames).split(' ')[0] === given
+    && normalizeName(candidate.familyNames) === family;
+  return sameFirstGiven || (candidate.otherNames ?? []).some((name) => {
+    const normalized = normalizeName(name);
+    return normalized.startsWith(`${given} `) && normalized.endsWith(` ${family}`);
+  });
+}
+
 function namesMayMatch(author, candidate) {
   const given = normalizeName(author?.givenNames).split(' ')[0];
   const family = normalizeName(author?.familyNames);
   if (!given || !family) return false;
 
-  const primaryMatches = normalizeName(candidate.givenNames).split(' ')[0] === given
-    && normalizeName(candidate.familyNames) === family;
   const prefixMatches = normalizeName(candidate.familyNames) === family
     && givenNamesHavePrefix(author.givenNames, candidate.givenNames);
-  const otherNameMatches = (candidate.otherNames ?? []).some((name) => {
-    const normalized = normalizeName(name);
-    return normalized.startsWith(`${given} `) && normalized.endsWith(` ${family}`);
-  });
-  return primaryMatches || prefixMatches || otherNameMatches;
+  return firstGivenAndFamilyMatch(given, family, candidate) || prefixMatches;
 }
 
 function rankCandidates(candidates, author) {
@@ -249,21 +254,9 @@ export function pickPreferredOrcidCandidate(author, candidates) {
     return normalizeName(candidate.givenNames) === given && normalizeName(candidate.familyNames) === family;
   });
 
-  const ambiguousNameMatches = candidates.some((candidate) => {
-    if (exactNameMatches.includes(candidate)) {
-      return false;
-    }
-
-    const candidateGiven = normalizeName(candidate.givenNames);
-    const candidateFamily = normalizeName(candidate.familyNames);
-    const sameGivenWithMiddleName = candidateGiven.split(' ')[0] === given && candidateFamily === family;
-    const matchingOtherName = (candidate.otherNames ?? []).some((name) => {
-      const normalized = normalizeName(name);
-      return normalized.startsWith(`${given} `) && normalized.endsWith(` ${family}`);
-    });
-
-    return sameGivenWithMiddleName || matchingOtherName;
-  });
+  const ambiguousNameMatches = candidates.some((candidate) => (
+    !exactNameMatches.includes(candidate) && firstGivenAndFamilyMatch(given, family, candidate)
+  ));
   if (ambiguousNameMatches) {
     return null;
   }
@@ -315,7 +308,7 @@ export async function searchOrcidCandidates(author, { signal } = {}) {
   }
 
   const { results, total } = await fetchExpandedSearch(query, 1000, signal);
-  const candidates = results.map((result) => normalizeCandidate(result)).filter(Boolean);
+  let candidates = results.map((result) => normalizeCandidate(result)).filter(Boolean);
   const incomplete = results.length < total || candidates.length < results.length;
   let preferred = incomplete ? null : pickPreferredOrcidCandidate(author, candidates);
 
@@ -329,12 +322,16 @@ export async function searchOrcidCandidates(author, { signal } = {}) {
       if (!exactIncomplete) {
         preferred = pickPreferredOrcidCandidate(author, exactCandidates);
       }
+      // The truncated prefix results may omit exact-name records, so rank both sets.
+      const seen = new Set(exactCandidates.map((candidate) => candidate.orcid));
+      candidates = [...exactCandidates, ...candidates.filter((candidate) => !seen.has(candidate.orcid))];
     }
   }
 
   return {
     suggestions: rankCandidates(candidates, author).slice(0, 5),
     preferred,
+    // Still true when the exact query completed: prefix variants were not all checked.
     incomplete,
   };
 }

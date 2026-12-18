@@ -455,6 +455,34 @@ test('uses a complete exact-name search to auto-select when a prefix query excee
     assert.equal(queries.length, 2);
     assert.equal(result.incomplete, true);
     assert.equal(result.preferred?.orcid, 'https://orcid.org/0000-0003-0583-8585');
+    // The candidate appears in both queries but is suggested once.
+    assert.equal(result.suggestions.filter((item) => item.orcid === 'https://orcid.org/0000-0003-0583-8585').length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('includes exact-name results missing from a truncated prefix query in suggestions', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const query = new URL(url).searchParams.get('q');
+    const results = query.includes('given-names:Dan*')
+      ? [{ 'orcid-id': '0000-0001-0000-0001', 'given-names': 'Daniel', 'family-names': 'Lee' }]
+      : [
+        { 'orcid-id': '0000-0003-0583-8585', 'given-names': 'Dan', 'family-names': 'Lee' },
+        { 'orcid-id': '0000-0002-1825-0097', 'given-names': 'Dan', 'family-names': 'Lee' },
+      ];
+    return {
+      ok: true,
+      json: async () => ({ 'num-found': query.includes('Dan*') ? 1500 : results.length, 'expanded-result': results }),
+    };
+  };
+
+  try {
+    const result = await searchOrcidCandidates({ givenNames: 'Dan', familyNames: 'Lee' });
+    assert.equal(result.preferred, null);
+    assert.equal(result.incomplete, true);
+    assert.deepEqual(result.suggestions.map((item) => item.label), ['Dan Lee', 'Dan Lee', 'Daniel Lee']);
   } finally {
     globalThis.fetch = originalFetch;
   }
