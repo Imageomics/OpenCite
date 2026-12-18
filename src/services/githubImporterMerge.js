@@ -37,6 +37,16 @@ function mapTypeOfWork(value) {
   return 'software';
 }
 
+// Authors from provenance files (CITATION.cff, .zenodo.json, package metadata), in source order.
+export function collectPrimaryAuthors({ citation, zenodo, packageMeta, supplementalCitationAuthors = [] }) {
+  return [
+    ...normalizeAuthors(Array.isArray(citation?.authors) ? citation.authors : []),
+    ...normalizeAuthors(Array.isArray(zenodo?.authors) ? zenodo.authors : []),
+    ...normalizeAuthors(Array.isArray(packageMeta?.authors) ? packageMeta.authors : []),
+    ...normalizeAuthors(Array.isArray(supplementalCitationAuthors) ? supplementalCitationAuthors : []),
+  ];
+}
+
 export function mergeMetadata({
   repo,
   release,
@@ -50,12 +60,7 @@ export function mergeMetadata({
   contributorLookupAuthors,
   supplementalCitationAuthors = [],
 }) {
-  const primaryAuthors = [
-    ...normalizeAuthors(Array.isArray(citation?.authors) ? citation.authors : []),
-    ...normalizeAuthors(Array.isArray(zenodo?.authors) ? zenodo.authors : []),
-    ...normalizeAuthors(Array.isArray(packageMeta?.authors) ? packageMeta.authors : []),
-    ...normalizeAuthors(Array.isArray(supplementalCitationAuthors) ? supplementalCitationAuthors : []),
-  ];
+  const primaryAuthors = collectPrimaryAuthors({ citation, zenodo, packageMeta, supplementalCitationAuthors });
   const authors = [
     ...primaryAuthors,
   ];

@@ -37,8 +37,8 @@ import {
 } from './githubImporterContributors.js';
 import { dedupeAuthors } from './githubImporterAuthors.js';
 import { scanCommitHistory } from './githubImporterCommitAuthors.js';
-import { buildAuthorCandidates } from './githubImporterAuthorCandidates.js';
-import { addCitationConsistencyWarnings, mergeMetadata } from './githubImporterMerge.js';
+import { buildAuthorCandidates, findMatchingAuthorIndex, formatWindow } from './githubImporterAuthorCandidates.js';
+import { addCitationConsistencyWarnings, collectPrimaryAuthors, mergeMetadata } from './githubImporterMerge.js';
 export { addCitationConsistencyWarnings, mergeMetadata };
 import {
   parseCargoToml,
@@ -749,7 +749,9 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     loginCounts: commitHistory.loginCounts,
     since: contributorSince,
     until: contributorUntil,
-    autoCreditLimit: contributorFallbackLimit,
+    // Provenance-file authors are authoritative: when they exist, GitHub contributors are
+    // offered for review only and never credited automatically.
+    autoCreditLimit: hasPrimaryAuthors ? 0 : contributorFallbackLimit,
     normalizeAuthor,
   });
   const autoCreditedAuthors = normalizeAuthors(
@@ -788,8 +790,44 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     authorCandidates,
     contributorLookupAuthors,
     supplementalCitationAuthors,
-    warnings,
   });
+
+  // Explain how provenance-file authors and auto-credited GitHub contributors were combined,
+  // since the candidate panel alone does not show why someone is on the author list.
+  const primaryAuthors = dedupeAuthors(collectPrimaryAuthors({ citation, zenodo, packageMeta, supplementalCitationAuthors }));
+  const formatAuthorNames = (list) => list.map((author) => [author.givenNames, author.familyNames].filter(Boolean).join(' ')).join(', ');
+  if (primaryAuthors.length > 0) {
+    const unlistedCandidates = authorCandidates.filter(
+      (candidate) => findMatchingAuthorIndex(primaryAuthors, candidate, authorCandidates) === -1,
+    );
+    if (unlistedCandidates.length > 0) {
+      addWarning(
+        warnings,
+        'authors',
+        'contributors-not-auto-credited',
+        `Review GitHub author candidates; ${unlistedCandidates.length} GitHub contributor(s) are not listed in repository metadata files: ${formatAuthorNames(unlistedCandidates)}.`,
+        { owner, repo },
+      );
+    }
+
+    if (hasContributorWindow) {
+      // Match each candidate against all metadata authors so an ambiguous commit name
+      // (e.g. "J. Doe" with Jane and John Doe listed) does not count as activity for either.
+      const activeIndexes = new Set(
+        authorCandidates.map((candidate) => findMatchingAuthorIndex(primaryAuthors, candidate, authorCandidates)),
+      );
+      const outsideRange = primaryAuthors.filter((_author, index) => !activeIndexes.has(index));
+      if (outsideRange.length > 0) {
+        addWarning(
+          warnings,
+          'authors',
+          'metadata-authors-outside-range',
+          `${outsideRange.length} metadata author(s) remain credited but had no scanned commits ${formatWindow(contributorSince, contributorUntil)}: ${formatAuthorNames(outsideRange)}.`,
+          { owner, repo },
+        );
+      }
+    }
+  }
 
   if (metadata.authors.length === 0) {
     addWarning(warnings, 'authors', 'missing-authors', 'No eligible author names found in repository metadata or scanned commit history.', { owner, repo });

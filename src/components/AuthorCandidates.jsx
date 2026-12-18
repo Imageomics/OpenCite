@@ -30,9 +30,10 @@ export function ContributorImportOptions({ limit, since, until, onLimitChange, o
         <input type="date" value={until} min={since || undefined} onChange={(event) => onUntilChange(event.target.value)} />
       </label>
       <p className="import-note">
-        The limit counts top contributors, including anyone already listed as an author. Review all candidates:
-        commit activity is not authorship. Dates filter GitHub commits, not existing citation authors.
-        Only the most recent 100 commits (1,000 with a token) in the range are scanned; set an end date
+        Contributors are credited automatically only when the repository has no CITATION.cff, .zenodo.json,
+        or package metadata authors; otherwise they are listed only as candidates for you to check. Review all
+        candidates: commit activity is not authorship. Dates filter GitHub commits, not existing citation authors.
+        Only the most recent 100 commits (1,000 with a token) in the range are scanned; set an earlier end date
         to check an older period.
       </p>
     </fieldset>

@@ -100,7 +100,7 @@ export async function scanCommitHistory({
     if (commits.length < COMMIT_PAGE_SIZE) break;
     if (page >= maxPages) {
       addWarning(warnings, 'commit-authors', 'commit-author-scan-limited',
-        `Scanned only the ${page * COMMIT_PAGE_SIZE} most recent commits${since || until ? ' in the selected date range' : ''}. Earlier contributors may be missing; set an end date to scan an older period.`,
+        `Scanned only the ${page * COMMIT_PAGE_SIZE} most recent commits${since || until ? ' in the selected date range' : ''}. Earlier contributors may be missing; set an earlier end date to scan an older period.`,
         { owner, repo, scannedPages: page, scannedCommits: page * COMMIT_PAGE_SIZE });
       break;
     }
