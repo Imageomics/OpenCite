@@ -4,6 +4,26 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
 
+test('ORCID-only contributor candidates display their GitHub login', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { AuthorCandidates } = await server.ssrLoadModule('/src/components/AuthorCandidates.jsx');
+    const orcid = 'https://orcid.org/0000-0002-1825-0097';
+    const markup = renderToStaticMarkup(React.createElement(AuthorCandidates, {
+      authors: [{ givenNames: '', familyNames: '', orcid }],
+      candidates: [{
+        id: orcid, login: 'jane-doe-42', givenNames: '', familyNames: '', orcid,
+        sources: ['github-contributor'], reason: 'GitHub contributor',
+      }],
+      onToggle: () => {},
+    }));
+    assert.match(markup, /@jane-doe-42/);
+    assert.match(markup, /type="checkbox" checked=""/);
+  } finally {
+    await server.close();
+  }
+});
+
 test('ORCID suggestions show names and affiliations, and lookup can be disabled', async () => {
   const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
   try {

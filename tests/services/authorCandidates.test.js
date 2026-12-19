@@ -21,6 +21,37 @@ test('only the top contributors up to the limit are credited automatically', () 
     normalizeAuthor,
   });
 
+  test('ORCID-only candidates remain distinct and match only their own ORCID', () => {
+    const first = '0000-0002-1825-0097';
+    const second = '0000-0002-1694-233X';
+    const candidates = buildAuthorCandidates({
+      contributorCandidates: [
+        contributor('', 'first', 10, first),
+        contributor('', 'second', 5, second),
+      ],
+      autoCreditLimit: 1,
+      normalizeAuthor,
+    });
+
+    assert.equal(candidates.length, 2);
+    assert.deepEqual(candidates.map((candidate) => candidate.autoSelected), [true, false]);
+    assert.notEqual(candidates[0].id, candidates[1].id);
+    const authors = [normalizeAuthor({ orcid: first }), normalizeAuthor({ givenNames: 'Jane', familyNames: 'Doe' })];
+    assert.equal(findMatchingAuthorIndex(authors, candidates[0], candidates), 0);
+    assert.equal(findMatchingAuthorIndex(authors, candidates[1], candidates), -1);
+    assert.equal(findMatchingAuthorIndex([{ givenNames: '', familyNames: '', orcid: '' }], candidates[1], candidates), -1);
+
+    const withCommitName = buildAuthorCandidates({
+      contributorCandidates: [contributor('', 'first', 10, first)],
+      commitNames: [{ name: 'Jane Doe', login: 'first', commits: 1 }],
+      autoCreditLimit: 1,
+      normalizeAuthor,
+    });
+    assert.equal(withCommitName.length, 1);
+    assert.equal(fullName(withCommitName[0]), 'Jane Doe');
+    assert.equal(withCommitName[0].orcid, candidates[0].orcid);
+  });
+
   assert.deepEqual(candidates.map((candidate) => [fullName(candidate), candidate.autoSelected]), [
     ['Ada Lovelace', true],
     ['Grace Hopper', true],

@@ -795,7 +795,10 @@ export async function importGithubMetadata(repoUrl, options = {}) {
   // Explain how provenance-file authors and auto-credited GitHub contributors were combined,
   // since the candidate panel alone does not show why someone is on the author list.
   const primaryAuthors = dedupeAuthors(collectPrimaryAuthors({ citation, zenodo, packageMeta, supplementalCitationAuthors }));
-  const formatAuthorNames = (list) => list.map((author) => [author.givenNames, author.familyNames].filter(Boolean).join(' ')).join(', ');
+  const formatAuthorNames = (list) => list.map((author) => (
+    [author.givenNames, author.familyNames].filter(Boolean).join(' ')
+    || (author.login ? `@${author.login}` : author.orcid)
+  )).join(', ');
   if (primaryAuthors.length > 0) {
     const unlistedCandidates = authorCandidates.filter(
       (candidate) => findMatchingAuthorIndex(primaryAuthors, candidate, authorCandidates) === -1,

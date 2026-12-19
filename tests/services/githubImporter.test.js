@@ -17,7 +17,6 @@ import {
   validateImportedMetadataFiles,
 } from '../../src/services/githubImporter.js';
 import { stripWrappingQuotes } from '../../src/services/githubImporterUtils.js';
-import { mergeMetadata } from '../../src/services/githubImporterMerge.js';
 import { normalizeMetadata } from '../../src/metadata/normalizeMetadata.js';
 import { toZenodoJson } from '../../src/services/zenodo.js';
 
@@ -1140,7 +1139,9 @@ test('importGithubMetadata offers contributors as unchecked candidates when cita
     });
 
     assert.equal(result.errors.length, 0);
-    assert.deepEqual(result.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), ['Jane Doe']);
+    assert.deepEqual(result.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
+      'Jane Doe', 'John Bradley', 'Hilmar Lapp',
+    ]);
     const john = result.authorCandidates.find((candidate) => candidate.givenNames === 'John' && candidate.familyNames === 'Smith');
     assert.ok(john);
     assert.equal(john.autoSelected, false);
@@ -1238,6 +1239,9 @@ test('importGithubMetadata preserves ORCIDs when contributors have no real profi
     assert.equal(result.metadata.authors[0].givenNames, '');
     assert.equal(result.metadata.authors[0].familyNames, '');
     assert.equal(result.metadata.authors[0].orcid, 'https://orcid.org/0000-0002-1825-0097');
+    assert.equal(result.authorCandidates.length, 1);
+    assert.equal(result.authorCandidates[0].login, 'jane-doe-42');
+    assert.equal(result.authorCandidates[0].autoSelected, true);
     assert.equal(result.warnings.some((warning) => warning.code === 'contributor-names-unavailable'), true);
   } finally {
     globalThis.fetch = originalFetch;

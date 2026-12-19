@@ -7,7 +7,7 @@ import { authorsLikelyMatch, normalizeNameToken } from '../utils/authors.js';
 
 export { authorsLikelyMatch };
 
-function authorAltNameKeys(author) {
+function authorMatchMetadata(author) {
   const givenNames = normalizeNameToken(author?.givenNames ?? '');
   const familyNames = normalizeNameToken(author?.familyNames ?? '');
   const givenTokens = givenNames.split(' ').filter(Boolean);
