@@ -17,6 +17,8 @@ import {
   validateImportedMetadataFiles,
 } from '../../src/services/githubImporter.js';
 import { stripWrappingQuotes } from '../../src/services/githubImporterUtils.js';
+import { normalizeMetadata } from '../../src/metadata/normalizeMetadata.js';
+import { toZenodoJson } from '../../src/services/zenodo.js';
 
 function jsonResponse(data) {
   return {
@@ -113,6 +115,16 @@ test('fetchJson recognizes GitHub rate-limit 403 responses from the response mes
   try {
     const result = await fetchJson('https://api.github.com/repos/test-owner/test-repo');
     assert.equal(result.rateLimited, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('fetchJson recognizes GitHub HTTP 429 as rate limiting', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ message: 'Too many requests' }, { status: 429 });
+  try {
+    assert.equal((await fetchJson('https://api.github.com/repos/test-owner/test-repo')).rateLimited, true);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -252,6 +264,25 @@ test('parseZenodoJson extracts grants and references from zenodo metadata', () =
   assert.deepEqual(parsed.grants, ['021nxhr62::2118240']);
   assert.deepEqual(parsed.references, ['https://doi.org/10.1000/xyz123']);
   assert.equal(parsed.authors.length, 1);
+});
+
+test('exports a CFF ORCID to Zenodo without a matching GitHub profile', () => {
+  const citation = parseCitationCff(`cff-version: 1.2.0
+authors:
+  - family-names: Thompson
+    given-names: Matthew J
+    orcid: https://orcid.org/0000-0003-0583-8585
+`);
+  const zenodo = parseZenodoJson(JSON.stringify({
+    creators: [{ name: 'Thompson, Matthew J.', affiliation: 'The Ohio State University' }],
+  }));
+  const metadata = mergeMetadata({ citation, zenodo, contributors: [], contributorLookupAuthors: [] });
+  const output = JSON.parse(toZenodoJson(normalizeMetadata(metadata)));
+  assert.deepEqual(output.creators, [{
+    name: 'Thompson, Matthew J',
+    orcid: '0000-0003-0583-8585',
+    affiliation: 'The Ohio State University',
+  }]);
 });
 
 test('addCitationConsistencyWarnings reports repository/license mismatches and invalid versions', () => {
@@ -1021,7 +1052,7 @@ test('importGithubMetadata ignores invalid .zenodo.json and still uses repositor
 test('importGithubMetadata offers contributors as unchecked candidates when citation authors exist', async () => {
   const originalFetch = globalThis.fetch;
 
-  const citationText = `cff-version: 1.2.0\ntitle: "OpenCite"\nversion: "1.0.0"\ndate-released: "2025-01-02"\nrepository-code: "https://github.com/test-owner/test-repo"\nauthors:\n  - family-names: "Doe"\n    given-names: "Jane"\n`;
+  const citationText = `cff-version: 1.2.0\ntitle: "OpenCite"\nversion: "1.0.0"\ndate-released: "2025-01-02"\nrepository-code: "https://github.com/test-owner/test-repo"\nauthors:\n  - family-names: "Doe"\n    given-names: "Jane"\n  - family-names: "Bradley"\n    given-names: "John"\n  - family-names: "Lapp"\n    given-names: "Hilmar"\n`;
   const citationBase64 = Buffer.from(citationText, 'utf8').toString('base64');
 
   globalThis.fetch = async (url) => {
@@ -1061,8 +1092,14 @@ test('importGithubMetadata offers contributors as unchecked candidates when cita
     if (value.includes('/repos/test-owner/test-repo/contributors?')) {
       return Response.json([
         { login: 'janedoe', type: 'User' },
+        { login: 'johnbradley', type: 'User' },
+        { login: 'hlapp', type: 'User' },
         { login: 'johnsmith', type: 'User' },
       ]);
+    }
+
+    if (value.endsWith('/users/johnbradley') || value.endsWith('/users/hlapp')) {
+      return Response.json({ message: 'API rate limit exceeded' }, { status: 403 });
     }
 
     if (value.endsWith('/users/janedoe')) {
@@ -1102,7 +1139,9 @@ test('importGithubMetadata offers contributors as unchecked candidates when cita
     });
 
     assert.equal(result.errors.length, 0);
-    assert.deepEqual(result.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), ['Jane Doe']);
+    assert.deepEqual(result.metadata.authors.map((author) => `${author.givenNames} ${author.familyNames}`), [
+      'Jane Doe', 'John Bradley', 'Hilmar Lapp',
+    ]);
     const john = result.authorCandidates.find((candidate) => candidate.givenNames === 'John' && candidate.familyNames === 'Smith');
     assert.ok(john);
     assert.equal(john.autoSelected, false);
@@ -1115,7 +1154,7 @@ test('importGithubMetadata offers contributors as unchecked candidates when cita
   }
 });
 
-test('importGithubMetadata ignores username-like contributors when no real profile name is available', async () => {
+test('importGithubMetadata preserves ORCIDs when contributors have no real profile name', async () => {
   const originalFetch = globalThis.fetch;
 
   globalThis.fetch = async (url) => {
@@ -1158,6 +1197,8 @@ test('importGithubMetadata ignores username-like contributors when no real profi
     if (value.includes('/repos/test-owner/test-repo/contributors?')) {
       return Response.json([
         { login: 'jane-doe-42', type: 'User' },
+        { login: 'hlapp', type: 'User' },
+        { login: 'johnbradley', type: 'User' },
       ]);
     }
 
@@ -1166,11 +1207,17 @@ test('importGithubMetadata ignores username-like contributors when no real profi
         login: 'jane-doe-42',
         type: 'User',
         name: '',
+        blog: 'https://orcid.org/0000-0002-1825-0097',
         html_url: 'https://github.com/jane-doe-42',
       });
     }
 
-    if (value.endsWith('/users/jane-doe-42/social_accounts')) {
+    if (value.endsWith('/users/hlapp') || value.endsWith('/users/johnbradley')) {
+      const login = value.split('/').at(-1);
+      return Response.json({ login, type: 'User', name: login === 'hlapp' ? '' : 'JohnBradley' });
+    }
+
+    if (value.endsWith('/users/jane-doe-42/social_accounts') || value.endsWith('/users/hlapp/social_accounts') || value.endsWith('/users/johnbradley/social_accounts')) {
       return Response.json([]);
     }
 
@@ -1188,7 +1235,14 @@ test('importGithubMetadata ignores username-like contributors when no real profi
 
     assert.equal(result.errors.length, 0);
     assert.equal(result.metadata.authors.some((author) => /jane|doe/i.test(author.givenNames ?? '') || /jane|doe/i.test(author.familyNames ?? '')), false);
-    assert.equal(result.metadata.authors.length, 0);
+    assert.equal(result.metadata.authors.length, 1);
+    assert.equal(result.metadata.authors[0].givenNames, '');
+    assert.equal(result.metadata.authors[0].familyNames, '');
+    assert.equal(result.metadata.authors[0].orcid, 'https://orcid.org/0000-0002-1825-0097');
+    assert.equal(result.authorCandidates.length, 1);
+    assert.equal(result.authorCandidates[0].login, 'jane-doe-42');
+    assert.equal(result.authorCandidates[0].autoSelected, true);
+    assert.equal(result.warnings.some((warning) => warning.code === 'contributor-names-unavailable'), true);
   } finally {
     globalThis.fetch = originalFetch;
   }

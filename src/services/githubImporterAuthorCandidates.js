@@ -32,6 +32,9 @@ function firstGivenNamesMatch(author, candidate) {
 }
 
 function authorNamesMatch(author, candidate) {
+  if (!normalizedNameKey(author) || !normalizedNameKey(candidate)) {
+    return false;
+  }
   return normalizedNameKey(author) === normalizedNameKey(candidate)
     || (firstGivenNamesMatch(author, candidate) && (
       authorsLikelyMatch(author, candidate)
@@ -203,7 +206,7 @@ export function buildAuthorCandidates({
 
     const nameKey = normalizedNameKey(author);
     const orcidKey = normalizedOrcid(author);
-    if (!nameKey) {
+    if (!nameKey && !orcidKey) {
       return;
     }
 
@@ -231,6 +234,10 @@ export function buildAuthorCandidates({
       existing.sources.push(source);
       existing.reasons.push(reason);
       existing.autoSelected = existing.autoSelected || autoSelected;
+      if (!existing.givenNames && !existing.familyNames) {
+        existing.givenNames = author.givenNames;
+        existing.familyNames = author.familyNames;
+      }
       existing.orcid ||= author.orcid;
       existing.affiliation ||= author.affiliation;
       Object.assign(existing, details);

@@ -3,14 +3,9 @@ import {
   normalizeAuthor,
   normalizeAuthors,
 } from './githubImporterUtils.js';
+import { authorsLikelyMatch, normalizeNameToken } from '../utils/authors.js';
 
-function normalizeNameToken(value) {
-  return cleanString(value)
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+export { authorsLikelyMatch };
 
 function authorMatchMetadata(author) {
   const givenNames = normalizeNameToken(author?.givenNames ?? '');
@@ -73,33 +68,6 @@ function authorAltNameKeys(author) {
   keys.delete('|');
   keys.delete('');
   return [...keys].filter(Boolean);
-}
-
-export function authorsLikelyMatch(sourceAuthor, contributorAuthor) {
-  const source = authorMatchMetadata(sourceAuthor);
-  const contributor = authorMatchMetadata(contributorAuthor);
-
-  if (!source.familyLast || !contributor.familyLast || source.familyLast !== contributor.familyLast) {
-    return false;
-  }
-
-  if (source.givenNames && contributor.givenNames && source.givenNames === contributor.givenNames) {
-    return true;
-  }
-
-  if (source.givenFirst && contributor.givenFirst && source.givenFirst === contributor.givenFirst) {
-    return true;
-  }
-
-  if (source.givenInitials && contributor.givenInitials && source.givenInitials === contributor.givenInitials) {
-    return true;
-  }
-
-  if (source.fullName && contributor.fullName && source.fullName === contributor.fullName) {
-    return true;
-  }
-
-  return false;
 }
 
 export function enrichAuthorsWithContributorData(sourceAuthors, contributorAuthors) {

@@ -6,8 +6,9 @@ import { findMatchingAuthorIndex } from './services/githubImporterAuthorCandidat
 import { normalizeMetadata } from './metadata/normalizeMetadata.js';
 import { getDefaultReleaseTag } from './metadata/releaseTag.js';
 import { updateMetadataField } from './metadata/updateMetadataField.js';
+import { importCachedGithubMetadata } from './services/githubImportCache.js';
 import { importGithubMetadata } from './services/githubImporter.js';
-import { pickPreferredOrcidCandidate, searchOrcidCandidates } from './services/orcidSearch.js';
+import { createOrcidLookupController } from './services/orcidSearch.js';
 import { APP_VERSION } from './services/appVersion.js';
 import { toCitationCff } from './services/citation.js';
 import { validateCitationCffText } from './services/citationValidation.js';
@@ -16,6 +17,8 @@ import { validateZenodoJsonText } from './services/zenodoValidation.js';
 import { ZENODO_WORKFLOW_CONTENT, ZENODO_WORKFLOW_PATH } from './services/zenodoWorkflow.js';
 import { removeAuthorTouchedFields, reorderAuthorTouchedFields } from './utils/authorTouchedFields.js';
 import { hasMeaningfulMetadataValues, normalizeFormInput, validateMetadata } from './validation/validation.js';
+import { findPossibleAuthorDuplicates, mergeAuthorsByOrcid, remapAuthorSuggestions, remapAuthorTouchedFields } from './utils/authorDuplicates.js';
+import { normalizeOrcid } from './utils/orcid.js';
 
 const CITATION_FILENAME = 'CITATION.cff';
 const ZENODO_FILENAME = '.zenodo.json';
@@ -96,6 +99,13 @@ const PIPELINE_STEPS = [
 ];
 
 const WARNING_MESSAGE_MAX_LENGTH = 180;
+const INCOMPLETE_ORCID_SEARCH = 'Not all ORCID results could be checked. Refine the name and review suggestions manually.';
+
+function authorMergeNoticeText(mergedCount) {
+  return mergedCount
+    ? `Merged ${mergedCount} duplicate author ${mergedCount === 1 ? 'entry' : 'entries'} with the same ORCID.`
+    : '';
+}
 
 function truncateMessage(message, maxLength = WARNING_MESSAGE_MAX_LENGTH) {
   const normalized = String(message ?? '').replace(/\s+/g, ' ').trim();
@@ -477,6 +487,10 @@ export default function App() {
   const [previewType, setPreviewType] = useState('citation');
   const [copyState, setCopyState] = useState('idle');
   const [orcidSuggestions, setOrcidSuggestions] = useState({});
+  const [orcidAffiliations, setOrcidAffiliations] = useState({});
+  const [affiliationLookupStatus, setAffiliationLookupStatus] = useState({});
+  const [orcidLookupEnabled, setOrcidLookupEnabled] = useState(true);
+  const [authorMergeNotice, setAuthorMergeNotice] = useState('');
   const [exportNotice, setExportNotice] = useState({ kind: '', message: '', details: [] });
   const [touchedFields, setTouchedFields] = useState({});
   const [showValidationErrors, setShowValidationErrors] = useState(false);
@@ -493,6 +507,10 @@ export default function App() {
     return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   });
   const importRequestIdRef = useRef(0);
+  const orcidLookupRef = useRef(null);
+  if (!orcidLookupRef.current) {
+    orcidLookupRef.current = createOrcidLookupController();
+  }
   const metadataFormRef = useRef(null);
   const exportNoticeRef = useRef(null);
   const shouldFocusMetadataFormRef = useRef(false);
@@ -563,6 +581,9 @@ export default function App() {
     () => buildImportReviewSummary(importStatus),
     [importStatus],
   );
+  const orcidActionsDisabled = importStatus.loading
+    || Object.values(orcidSuggestions).some((suggestion) => suggestion?.loading)
+    || Object.values(affiliationLookupStatus).some((status) => status?.loading);
   const fileStateFindings = useMemo(
     () => (Array.isArray(importStatus.review?.findings)
       ? importStatus.review.findings.filter((finding) => finding.category === 'file-state' || finding.category === 'schema')
@@ -881,7 +902,6 @@ export default function App() {
           ? current.authors.filter((_, i) => i !== index)
           : [createAuthor()],
     }));
-    setTouchedFields((current) => removeAuthorTouchedFields(current, index));
     setOrcidSuggestions((current) => {
       const next = {};
       for (const [key, value] of Object.entries(current)) {
@@ -928,11 +948,21 @@ export default function App() {
   }
 
   async function resolveOrcidSuggestionsForAuthors(nextForm) {
+    const lookup = orcidLookupRef.current;
+    const generation = lookup.generation;
     const authors = Array.isArray(nextForm.authors) ? nextForm.authors : [];
     const nextAuthors = [...authors];
     const nextSuggestions = {};
+    const nextAffiliations = {};
+    const ambiguousAuthors = new Set(
+      findPossibleAuthorDuplicates(authors).flatMap(({ left, right }) => [left, right]),
+    );
 
     for (let index = 0; index < authors.length; index += 1) {
+      if (!lookup.enabled || lookup.generation !== generation) {
+        return { form: nextForm, suggestions: {}, affiliations: {} };
+      }
+
       const author = authors[index];
       if (String(author?.orcid ?? '').trim()) {
         continue;
@@ -943,25 +973,32 @@ export default function App() {
       }
 
       try {
-        const suggestions = await searchOrcidCandidates(author);
-        const preferred = pickPreferredOrcidCandidate(author, suggestions);
-
-        if (preferred) {
+        const { suggestions, preferred, incomplete } = await lookup.search(author);
+        if (!lookup.enabled || lookup.generation !== generation) {
+          return { form: nextForm, suggestions: {}, affiliations: {} };
+        }
+        if (preferred && !ambiguousAuthors.has(index)) {
           nextAuthors[index] = {
             ...nextAuthors[index],
             orcid: preferred.orcid,
           };
+          if (preferred.affiliations?.length) {
+            nextAffiliations[normalizeOrcid(preferred.orcid)] = preferred.affiliations;
+          }
           continue;
         }
 
-        if (suggestions.length > 0) {
+        if (suggestions.length > 0 || incomplete) {
           nextSuggestions[index] = {
             loading: false,
             suggestions,
-            error: '',
+            error: incomplete ? INCOMPLETE_ORCID_SEARCH : '',
           };
         }
       } catch (error) {
+        if (!lookup.enabled || lookup.generation !== generation) {
+          return { form: nextForm, suggestions: {}, affiliations: {} };
+        }
         nextSuggestions[index] = {
           loading: false,
           suggestions: [],
@@ -976,10 +1013,11 @@ export default function App() {
         authors: nextAuthors,
       },
       suggestions: nextSuggestions,
+      affiliations: nextAffiliations,
     };
   }
 
-  async function handleImportGithubMetadata() {
+  async function handleImportGithubMetadata(forceRefresh = false) {
     const repoUrl = githubUrl.trim();
 
     if (!repoUrl) {
@@ -998,6 +1036,13 @@ export default function App() {
     const requestId = importRequestIdRef.current + 1;
     importRequestIdRef.current = requestId;
 
+    const importGithubMetadata = (url, options) => importCachedGithubMetadata(url, options, {
+      forceRefresh,
+      confirmStale: (timestamp) => importRequestIdRef.current === requestId && window.confirm(
+        `GitHub rate-limited this request. Use the cached import from ${new Date(timestamp).toLocaleString()}? It may be out of date.`,
+      ),
+    });
+
     try {
       const result = await importGithubMetadata(repoUrl, {
         authToken: githubToken.trim(),
@@ -1012,12 +1057,17 @@ export default function App() {
 
       let nextForm = metadataToForm(result.metadata, result.authorCandidates);
       let nextSuggestions = {};
+      let nextAffiliations = {};
       const importedMeaningfulMetadata = hasMeaningfulMetadataValues(nextForm);
 
-      if (result.errors.length === 0 && importedMeaningfulMetadata) {
+      if (result.errors.length === 0 && importedMeaningfulMetadata && orcidLookupRef.current.enabled) {
+        const generation = orcidLookupRef.current.generation;
         const resolved = await resolveOrcidSuggestionsForAuthors(nextForm);
-        nextForm = resolved.form;
-        nextSuggestions = resolved.suggestions;
+        if (orcidLookupRef.current.enabled && orcidLookupRef.current.generation === generation) {
+          nextForm = resolved.form;
+          nextSuggestions = resolved.suggestions;
+          nextAffiliations = resolved.affiliations;
+        }
       }
 
       if (importRequestIdRef.current !== requestId) {
@@ -1034,13 +1084,33 @@ export default function App() {
       });
 
       if (result.errors.length === 0) {
+        const merged = mergeAuthorsByOrcid(nextForm.authors);
+        setOrcidAffiliations(nextAffiliations);
+        setAffiliationLookupStatus({});
+        setAuthorMergeNotice(authorMergeNoticeText(merged.mergedCount));
         setTouchedFields({});
         setShowValidationErrors(false);
         clearExportNotice();
-        setForm(nextForm);
-        setOrcidSuggestions(nextSuggestions);
-        setAuthorCandidates(Array.isArray(result.authorCandidates) ? result.authorCandidates : []);
-        setCandidateCutoff({ since: result.contributorSince ?? '', until: result.contributorUntil ?? '' });
+        setForm({ ...nextForm, authors: merged.authors });
+
+        setOrcidSuggestions(
+          remapAuthorSuggestions(
+            nextSuggestions,
+            merged.keptIndexes,
+            merged.indexMap,
+          ),
+        );
+
+        setAuthorCandidates(
+          Array.isArray(result.authorCandidates)
+            ? result.authorCandidates
+            : [],
+        );
+
+        setCandidateCutoff({
+          since: result.contributorSince ?? '',
+          until: result.contributorUntil ?? '',
+        });
       }
     } catch (error) {
       if (importRequestIdRef.current !== requestId) {
@@ -1064,6 +1134,12 @@ export default function App() {
   }
 
   async function suggestOrcid(index) {
+    const lookup = orcidLookupRef.current;
+    if (!lookup.enabled) {
+      return;
+    }
+
+    const generation = lookup.generation;
     const author = form.authors[index] ?? {};
 
     setOrcidSuggestions((current) => ({
@@ -1072,16 +1148,24 @@ export default function App() {
     }));
 
     try {
-      const suggestions = await searchOrcidCandidates(author);
+      const { suggestions, incomplete } = await lookup.search(author);
+      if (!lookup.enabled || lookup.generation !== generation) {
+        return;
+      }
       setOrcidSuggestions((current) => ({
         ...current,
         [index]: {
           loading: false,
           suggestions,
-          error: suggestions.length > 0 ? '' : 'No ORCID candidates found.',
+          error: incomplete
+            ? INCOMPLETE_ORCID_SEARCH
+            : suggestions.length > 0 ? '' : 'No ORCID candidates found.',
         },
       }));
     } catch (error) {
+      if (!lookup.enabled || lookup.generation !== generation) {
+        return;
+      }
       setOrcidSuggestions((current) => ({
         ...current,
         [index]: {
@@ -1093,29 +1177,82 @@ export default function App() {
     }
   }
 
-  function applySuggestedOrcid(index, candidate) {
+  function changeOrcidLookup(event) {
+    const enabled = event.target.checked;
+    orcidLookupRef.current.setEnabled(enabled);
+    setOrcidLookupEnabled(enabled);
+    if (!enabled) {
+      setOrcidSuggestions({});
+      setOrcidAffiliations({});
+      setAffiliationLookupStatus({});
+    }
+  }
+
+  async function suggestAffiliations(index) {
+    const lookup = orcidLookupRef.current;
+    if (!lookup.enabled) return;
+
+    const orcid = form.authors[index]?.orcid ?? '';
+    const key = normalizeOrcid(orcid);
+    const generation = lookup.generation;
+    setAffiliationLookupStatus((current) => ({ ...current, [key]: { loading: true, error: '' } }));
+
+    try {
+      const affiliations = await lookup.searchAffiliations(orcid);
+      if (!lookup.enabled || lookup.generation !== generation) return;
+      setOrcidAffiliations((current) => ({ ...current, [key]: affiliations }));
+      setAffiliationLookupStatus((current) => ({
+        ...current,
+        [key]: { loading: false, error: affiliations.length ? '' : 'No public affiliations are listed for this ORCID.' },
+      }));
+    } catch (error) {
+      if (!lookup.enabled || lookup.generation !== generation) return;
+      setAffiliationLookupStatus((current) => ({
+        ...current,
+        [key]: { loading: false, error: error instanceof Error ? error.message : 'ORCID affiliation lookup failed.' },
+      }));
+    }
+  }
+
+  // Applies an author-list change, then merges rows that now share an ORCID.
+  // Updates are functional so suggestion/edit results that land between render
+  // and click are not overwritten; indexes are stable within a single event.
+  function commitAuthorMerge(merged, transformAuthors, resolutions) {
     setForm((current) => ({
       ...current,
-      authors: current.authors.map((author, i) => {
-        if (i !== index) {
-          return author;
-        }
-
-        return {
-          ...author,
-          orcid: candidate.orcid,
-        };
-      }),
+      authors: mergeAuthorsByOrcid(transformAuthors(current.authors), resolutions).authors,
     }));
+    if (!merged.mergedCount) {
+      return;
+    }
+    setAffiliationLookupStatus({});
+    setOrcidSuggestions((current) => remapAuthorSuggestions(current, merged.keptIndexes, merged.indexMap));
+    setTouchedFields((current) => remapAuthorTouchedFields(current, merged.indexMap));
+    setAuthorMergeNotice(authorMergeNoticeText(merged.mergedCount));
+  }
 
+  function mergeDuplicateAuthors(resolutions) {
+    const merged = mergeAuthorsByOrcid(form.authors, resolutions);
+    if (!merged.mergedCount) {
+      setAuthorMergeNotice('Authors sharing an ORCID have conflicting details; review them manually before merging.');
+      return;
+    }
+    commitAuthorMerge(merged, (authors) => authors, resolutions);
+  }
+
+  function applySuggestedOrcid(index, candidate) {
+    if (candidate.affiliations?.length) {
+      setOrcidAffiliations((current) => ({
+        ...current,
+        [normalizeOrcid(candidate.orcid)]: candidate.affiliations,
+      }));
+    }
     setOrcidSuggestions((current) => ({
       ...current,
-      [index]: {
-        loading: false,
-        suggestions: [],
-        error: '',
-      },
+      [index]: { loading: false, suggestions: [], error: '' },
     }));
+    const withOrcid = (authors) => authors.map((author, i) => (i === index ? { ...author, orcid: candidate.orcid } : author));
+    commitAuthorMerge(mergeAuthorsByOrcid(withOrcid(form.authors)), withOrcid);
   }
 
   function handleDownloadCitation() {
@@ -1444,8 +1581,11 @@ export default function App() {
               Use a fine-grained token with public repository read access for higher API limits. This works even when the repository does not have a <strong>CITATION.cff</strong> file.
             </p>
             <div className="actions">
-              <button type="button" onClick={handleImportGithubMetadata} disabled={importStatus.loading}>
+              <button type="button" onClick={() => handleImportGithubMetadata()} disabled={importStatus.loading}>
                 {importStatus.loading ? 'Importing…' : 'Import GitHub metadata'}
+              </button>
+              <button type="button" className="secondary" onClick={() => handleImportGithubMetadata(true)} disabled={importStatus.loading}>
+                Refresh from GitHub
               </button>
               <button type="button" className="secondary" onClick={() => setActivePage('review')}>
                 Open Full Citation Review
@@ -1516,8 +1656,11 @@ export default function App() {
             onUntilChange={setContributorUntil}
           />
           <div className="actions">
-            <button type="button" onClick={handleImportGithubMetadata} disabled={importStatus.loading}>
+            <button type="button" onClick={() => handleImportGithubMetadata()} disabled={importStatus.loading}>
               {importStatus.loading ? 'Importing…' : 'Import GitHub metadata'}
+            </button>
+            <button type="button" className="secondary" onClick={() => handleImportGithubMetadata(true)} disabled={importStatus.loading}>
+              Refresh from GitHub
             </button>
           </div>
           {(importStatus.errors.length > 0 || importStatus.warnings.length > 0 || importStatus.review || importStatus.healthScan.length > 0 || importStatus.comparisons.length > 0) && (
@@ -1706,13 +1849,21 @@ export default function App() {
               grantSuggestions={grantSuggestions}
               errors={validationErrors}
               touchedFields={touchedFields}
+              orcidActionsDisabled={orcidActionsDisabled}
               showValidationErrors={showValidationErrors}
               orcidSuggestions={orcidSuggestions}
+              orcidAffiliations={orcidAffiliations}
+              affiliationLookupStatus={affiliationLookupStatus}
+              orcidLookupEnabled={orcidLookupEnabled}
+              changeOrcidLookup={changeOrcidLookup}
               updateField={updateField}
               appendGrantSuggestion={appendGrantSuggestion}
               appendAllGrantSuggestions={appendAllGrantSuggestions}
               updateAuthorField={updateAuthorField}
+              mergeDuplicateAuthors={mergeDuplicateAuthors}
+              authorMergeNotice={authorMergeNotice}
               suggestOrcid={suggestOrcid}
+              suggestAffiliations={suggestAffiliations}
               applySuggestedOrcid={applySuggestedOrcid}
               reorderAuthor={reorderAuthor}
               addAuthor={addAuthor}

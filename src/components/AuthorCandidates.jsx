@@ -61,7 +61,8 @@ export function AuthorCandidates({ candidates, authors, since, until, onToggle }
       <ul className="candidate-list">
         {candidates.map((candidate) => {
           const checked = isSelected(candidate);
-          const name = [candidate.givenNames, candidate.familyNames].filter(Boolean).join(' ');
+          const name = [candidate.givenNames, candidate.familyNames].filter(Boolean).join(' ')
+            || (candidate.login ? `@${candidate.login}` : candidate.orcid);
           return (
             <li key={candidate.id}>
               <label className="candidate-row">
