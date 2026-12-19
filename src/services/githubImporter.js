@@ -30,12 +30,15 @@ import {
   stripWrappingQuotes as utilStripWrappingQuotes,
 } from './githubImporterUtils.js';
 import {
-  extractCoAuthorNamesFromCommitMessage,
   fetchContributorAuthors,
   resolveContributorFallbackLimit,
+  resolveContributorSince,
+  resolveContributorUntil,
 } from './githubImporterContributors.js';
 import { dedupeAuthors } from './githubImporterAuthors.js';
-import { addCitationConsistencyWarnings, mergeMetadata } from './githubImporterMerge.js';
+import { scanCommitHistory } from './githubImporterCommitAuthors.js';
+import { buildAuthorCandidates, findMatchingAuthorIndex, formatWindow } from './githubImporterAuthorCandidates.js';
+import { addCitationConsistencyWarnings, collectPrimaryAuthors, mergeMetadata } from './githubImporterMerge.js';
 export { addCitationConsistencyWarnings, mergeMetadata };
 import {
   parseCargoToml,
@@ -516,13 +519,30 @@ function parseFile(path, text, warnings, errors) {
   return null;
 }
 
+const DEFAULT_AUTO_CREDIT_LIMIT = 5;
+const MIN_CANDIDATE_POOL = 10;
+
 export async function importGithubMetadata(repoUrl, options = {}) {
   const warnings = [];
   const errors = [];
   const emptyMetadata = createMetadata({ authors: [], keywords: [], references: [], grants: [] });
   const authToken = resolveGithubToken(options);
   const inspectRepositoryFiles = shouldInspectRepositoryFiles(options);
-  const contributorFallbackLimit = resolveContributorFallbackLimit(options);
+  const requestedFallbackLimit = options.contributorFallbackLimit;
+  const contributorFallbackLimit = resolveContributorFallbackLimit({
+    contributorFallbackLimit: requestedFallbackLimit == null || requestedFallbackLimit === ''
+      ? DEFAULT_AUTO_CREDIT_LIMIT
+      : requestedFallbackLimit,
+  });
+  const contributorSince = resolveContributorSince(options.contributorSince);
+  let contributorUntil = resolveContributorUntil(options.contributorUntil);
+  if ((options.contributorSince && !contributorSince) || (options.contributorUntil && !contributorUntil)) {
+    addWarning(warnings, 'authors', 'invalid-contributor-cutoff', 'Ignored a contribution date because it is not a valid date.');
+  }
+  if (contributorSince && contributorUntil && contributorUntil < contributorSince) {
+    addWarning(warnings, 'authors', 'invalid-contributor-cutoff', 'Ignored the end date because it is before the start date.');
+    contributorUntil = '';
+  }
 
   let owner;
   let repo;
@@ -555,7 +575,7 @@ export async function importGithubMetadata(repoUrl, options = {}) {
   );
   const releaseData = Array.isArray(releaseList) && releaseList.length > 0 ? releaseList[0] : null;
   const recentCommitPayload = await fetchOptionalJson(
-    buildGithubCommitListApiUrl(owner, repo, defaultBranch, 10),
+    buildGithubCommitListApiUrl(owner, repo, defaultBranch, 100),
     buildGithubRequestConfig({
       authToken,
       source: 'commits',
@@ -569,13 +589,6 @@ export async function importGithubMetadata(repoUrl, options = {}) {
         authToken,
         onWarning: (source, code, message, details = {}) => addWarning(warnings, source, code, message, details),
       });
-  const commitCoAuthorNames = Array.from(
-    new Set(
-      (Array.isArray(recentCommitPayload) ? recentCommitPayload : [])
-        .flatMap((commit) => extractCoAuthorNamesFromCommitMessage(commit?.commit?.message ?? '')),
-    ),
-  );
-
   const parsedFiles = {};
   const fileContents = {};
 
@@ -713,8 +726,8 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     repo,
     warnings,
     authToken,
-    contributorFallbackLimit,
-    emitFallbackWarning: !hasPrimaryAuthors,
+    contributorFallbackLimit: Math.max(contributorFallbackLimit, MIN_CANDIDATE_POOL),
+    emitFallbackWarning: false,
     cleanString,
     normalizeAuthor,
     normalizeAuthors,
@@ -722,21 +735,48 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     fetchOptionalJson,
     extractOrcidFromGithubProfile,
   });
-  const coAuthorAuthors = normalizeAuthors(commitCoAuthorNames.map((name) => normalizeAuthor({ name })));
-  const contributors = dedupeAuthors([
-    ...coAuthorAuthors,
-    ...contributorResult.fallbackAuthors.filter(Boolean),
-  ]);
-  const contributorLookupAuthors = dedupeAuthors([
-    ...coAuthorAuthors,
-    ...contributorResult.lookupAuthors.filter(Boolean),
-  ]);
+  const commitHistory = await scanCommitHistory({
+    owner, repo, defaultBranch, initialCommits: recentCommitPayload,
+    knownGithubLogins: contributorResult.githubLogins,
+    since: contributorSince,
+    until: contributorUntil,
+    warnings, authToken, cleanString, addWarning, fetchOptionalJson,
+  });
+  const authorCandidates = buildAuthorCandidates({
+    contributorCandidates: contributorResult.candidates,
+    commitNames: commitHistory.names,
+    coAuthorNames: commitHistory.coAuthorNames,
+    loginCounts: commitHistory.loginCounts,
+    since: contributorSince,
+    until: contributorUntil,
+    // Provenance-file authors are authoritative: when they exist, GitHub contributors are
+    // offered for review only and never credited automatically.
+    autoCreditLimit: hasPrimaryAuthors ? 0 : contributorFallbackLimit,
+    normalizeAuthor,
+  });
+  const autoCreditedAuthors = normalizeAuthors(
+    authorCandidates.filter((candidate) => candidate.autoSelected).map((candidate) => normalizeAuthor(candidate)),
+  );
+  const contributors = dedupeAuthors(autoCreditedAuthors);
+  const hasContributorWindow = Boolean(contributorSince || contributorUntil);
+  const contributorLookupAuthors = hasContributorWindow
+    ? dedupeAuthors(normalizeAuthors(authorCandidates))
+    : dedupeAuthors([
+      ...contributorResult.lookupAuthors.filter(Boolean),
+      ...normalizeAuthors(commitHistory.coAuthorNames.map((name) => normalizeAuthor({ name }))),
+    ]);
+
+  if (!hasPrimaryAuthors && contributors.length > 0) {
+    addWarning(
+      warnings,
+      'authors',
+      'commit-based-fallback',
+      `Using ${contributors.length} GitHub contributor(s) as fallback authors. Review the author candidates below to choose who to credit.`,
+      { owner, repo },
+    );
+  }
 
   addRateLimitHintIfNeeded(warnings, authToken);
-
-  if (!firstNonEmpty(citation?.authors, zenodo?.authors, packageMeta?.authors, contributors).length) {
-    addWarning(warnings, 'authors', 'missing-authors', 'No author names found in repository metadata.', { owner, repo });
-  }
 
   const metadata = mergeMetadata({
     repo: repoData,
@@ -747,9 +787,51 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     packageMeta,
     readme,
     contributors,
+    authorCandidates,
     contributorLookupAuthors,
     supplementalCitationAuthors,
   });
+
+  // Explain how provenance-file authors and auto-credited GitHub contributors were combined,
+  // since the candidate panel alone does not show why someone is on the author list.
+  const primaryAuthors = dedupeAuthors(collectPrimaryAuthors({ citation, zenodo, packageMeta, supplementalCitationAuthors }));
+  const formatAuthorNames = (list) => list.map((author) => [author.givenNames, author.familyNames].filter(Boolean).join(' ')).join(', ');
+  if (primaryAuthors.length > 0) {
+    const unlistedCandidates = authorCandidates.filter(
+      (candidate) => findMatchingAuthorIndex(primaryAuthors, candidate, authorCandidates) === -1,
+    );
+    if (unlistedCandidates.length > 0) {
+      addWarning(
+        warnings,
+        'authors',
+        'contributors-not-auto-credited',
+        `Review GitHub author candidates; ${unlistedCandidates.length} GitHub contributor(s) are not listed in repository metadata files: ${formatAuthorNames(unlistedCandidates)}.`,
+        { owner, repo },
+      );
+    }
+
+    if (hasContributorWindow) {
+      // Match each candidate against all metadata authors so an ambiguous commit name
+      // (e.g. "J. Doe" with Jane and John Doe listed) does not count as activity for either.
+      const activeIndexes = new Set(
+        authorCandidates.map((candidate) => findMatchingAuthorIndex(primaryAuthors, candidate, authorCandidates)),
+      );
+      const outsideRange = primaryAuthors.filter((_author, index) => !activeIndexes.has(index));
+      if (outsideRange.length > 0) {
+        addWarning(
+          warnings,
+          'authors',
+          'metadata-authors-outside-range',
+          `${outsideRange.length} metadata author(s) remain credited but had no scanned commits ${formatWindow(contributorSince, contributorUntil)}: ${formatAuthorNames(outsideRange)}.`,
+          { owner, repo },
+        );
+      }
+    }
+  }
+
+  if (metadata.authors.length === 0) {
+    addWarning(warnings, 'authors', 'missing-authors', 'No eligible author names found in repository metadata or scanned commit history.', { owner, repo });
+  }
 
   if (!metadata.repositoryCode) {
     metadata.repositoryCode = normalizeRepoUrl(repoData.html_url ?? `https://github.com/${owner}/${repo}`);
@@ -835,5 +917,5 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     contributorLookupAuthors,
   });
 
-  return { metadata, warnings, errors, review, healthScan, comparisons };
+  return { metadata, warnings, errors, review, healthScan, comparisons, authorCandidates, contributorSince, contributorUntil };
 }

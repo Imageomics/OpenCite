@@ -12,8 +12,52 @@ function authorAltNameKeys(author) {
   const familyNames = normalizeNameToken(author?.familyNames ?? '');
   const givenTokens = givenNames.split(' ').filter(Boolean);
   const familyTokens = familyNames.split(' ').filter(Boolean);
-  const givenFirst = givenTokens[0] ?? '';
-  const familyLast = familyTokens[familyTokens.length - 1] ?? '';
+
+  return {
+    givenNames,
+    familyNames,
+    givenFirst: givenTokens[0] ?? '',
+    givenInitials: givenTokens.map((token) => token[0]).join(''),
+    familyLast: familyTokens[familyTokens.length - 1] ?? '',
+    fullName: [givenNames, familyNames].filter(Boolean).join(' ').trim(),
+  };
+}
+
+function authorsDefinitelyMatch(leftAuthor, rightAuthor) {
+  const left = authorMatchMetadata(leftAuthor);
+  const right = authorMatchMetadata(rightAuthor);
+
+  if (!left.familyLast || left.familyLast !== right.familyLast) {
+    return false;
+  }
+
+  if (!left.givenNames || !right.givenNames) {
+    return left.givenNames === right.givenNames;
+  }
+
+  if (left.givenNames === right.givenNames) {
+    return true;
+  }
+
+  return left.givenFirst.length > 1
+    && right.givenFirst.length > 1
+    && left.givenFirst === right.givenFirst;
+}
+
+function authorIdentityKey(author) {
+  const metadata = authorMatchMetadata(author);
+  const givenNameKey = metadata.givenFirst.length > 1
+    ? metadata.givenFirst
+    : metadata.givenNames;
+  return `${givenNameKey}|${metadata.familyLast}`;
+}
+
+function authorAltNameKeys(author) {
+  const metadata = authorMatchMetadata(author);
+  const givenNames = metadata.givenNames;
+  const familyNames = metadata.familyNames;
+  const givenFirst = metadata.givenFirst;
+  const familyLast = metadata.familyLast;
   const keys = new Set([
     `${givenNames}|${familyNames}`,
     `${givenFirst}|${familyNames}`,
@@ -29,7 +73,7 @@ function authorAltNameKeys(author) {
 export function enrichAuthorsWithContributorData(sourceAuthors, contributorAuthors) {
   const normalizedSourceAuthors = normalizeAuthors(Array.isArray(sourceAuthors) ? sourceAuthors : []);
   if (normalizedSourceAuthors.length === 0) {
-    return normalizeAuthors(Array.isArray(contributorAuthors) ? contributorAuthors : []);
+    return [];
   }
 
   const normalizedContributorAuthors = normalizeAuthors(Array.isArray(contributorAuthors) ? contributorAuthors : []);
@@ -71,19 +115,51 @@ export function dedupeAuthors(authors) {
   const seen = new Set();
   const byOrcid = new Map();
   const byName = new Map();
+  const unidentifiedByName = new Map();
+  const ambiguousUnidentified = new Set();
   const deduped = [];
-
-  for (const rawAuthor of authors) {
-    const author = normalizeAuthor(rawAuthor);
-    if (!author) {
+  const normalizedAuthors = (Array.isArray(authors) ? authors : [])
+    .map((author) => normalizeAuthor(author))
+    .filter(Boolean);
+  const orcidsByIdentity = new Map();
+  for (const author of normalizedAuthors) {
+    if (!author.orcid) {
       continue;
     }
 
+    const identityKey = authorIdentityKey(author);
+    const orcids = orcidsByIdentity.get(identityKey) ?? new Set();
+    orcids.add(cleanString(author.orcid).toLowerCase());
+    orcidsByIdentity.set(identityKey, orcids);
+  }
+  const ambiguousUnidentifiedAuthors = new Set(
+    normalizedAuthors.filter((author) => (
+      !author.orcid && (orcidsByIdentity.get(authorIdentityKey(author))?.size ?? 0) > 1
+    )),
+  );
+
+  for (const author of normalizedAuthors) {
     const orcidKey = cleanString(author?.orcid ?? '').toLowerCase();
     const nameKey = [
       cleanString(author?.givenNames ?? '').toLowerCase(),
       cleanString(author?.familyNames ?? '').toLowerCase(),
     ].join('|');
+
+    if (!orcidKey && ambiguousUnidentifiedAuthors.has(author)) {
+      const existing = unidentifiedByName.get(nameKey);
+      if (existing) {
+        if (!existing.affiliation && author.affiliation) {
+          existing.affiliation = author.affiliation;
+        }
+        continue;
+      }
+
+      const normalizedAuthor = { ...author };
+      deduped.push(normalizedAuthor);
+      unidentifiedByName.set(nameKey, normalizedAuthor);
+      ambiguousUnidentified.add(normalizedAuthor);
+      continue;
+    }
 
     if (nameKey !== '|' && byName.has(nameKey)) {
       const existing = byName.get(nameKey);
@@ -105,6 +181,10 @@ export function dedupeAuthors(authors) {
     }
 
     const likelyMatch = deduped.find((existing) => {
+      if (ambiguousUnidentified.has(existing)) {
+        return false;
+      }
+
       const existingOrcid = cleanString(existing?.orcid ?? '').toLowerCase();
       const hasConflictingOrcid = existingOrcid && orcidKey && existingOrcid !== orcidKey;
 
@@ -112,7 +192,7 @@ export function dedupeAuthors(authors) {
         return false;
       }
 
-      return authorsLikelyMatch(existing, author);
+      return authorsDefinitelyMatch(existing, author);
     });
 
     if (likelyMatch) {

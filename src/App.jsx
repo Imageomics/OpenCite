@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { MetadataForm } from './components/MetadataForm.jsx';
+import { AuthorCandidates, ContributorImportOptions } from './components/AuthorCandidates.jsx';
+import { findMatchingAuthorIndex } from './services/githubImporterAuthorCandidates.js';
 import { normalizeMetadata } from './metadata/normalizeMetadata.js';
 import { getDefaultReleaseTag } from './metadata/releaseTag.js';
 import { updateMetadataField } from './metadata/updateMetadataField.js';
@@ -360,17 +362,23 @@ function createBlankAuthor() {
   return { givenNames: '', familyNames: '', orcid: '', affiliation: '' };
 }
 
-function metadataToForm(metadata) {
+function metadataToForm(metadata, candidates = []) {
   return {
     title: String(metadata.title ?? ''),
     authors:
       Array.isArray(metadata.authors) && metadata.authors.length > 0
-        ? metadata.authors.map((author) => ({
-            givenNames: String(author.givenNames ?? ''),
-            familyNames: String(author.familyNames ?? ''),
-            orcid: String(author.orcid ?? ''),
-            affiliation: String(author.affiliation ?? ''),
-          }))
+        ? metadata.authors.map((author) => {
+            const matchingCandidates = candidates.filter((candidate) => (
+              findMatchingAuthorIndex([author], candidate, candidates) !== -1
+            ));
+            return {
+              givenNames: String(author.givenNames ?? ''),
+              familyNames: String(author.familyNames ?? ''),
+              orcid: String(author.orcid ?? ''),
+              affiliation: String(author.affiliation ?? ''),
+              githubLogin: matchingCandidates.length === 1 ? matchingCandidates[0].login ?? '' : '',
+            };
+          })
         : [createBlankAuthor()],
     license: String(metadata.license ?? ''),
     keywords: Array.isArray(metadata.keywords) ? metadata.keywords.join(', ') : '',
@@ -467,6 +475,11 @@ export default function App() {
   const [form, setForm] = useState(initialForm);
   const [githubUrl, setGithubUrl] = useState('');
   const [githubToken, setGithubToken] = useState('');
+  const [contributorLimit, setContributorLimit] = useState('');
+  const [contributorSince, setContributorSince] = useState('');
+  const [contributorUntil, setContributorUntil] = useState('');
+  const [authorCandidates, setAuthorCandidates] = useState([]);
+  const [candidateCutoff, setCandidateCutoff] = useState({ since: '', until: '' });
   const [importStatus, setImportStatus] = useState({ loading: false, warnings: [], errors: [], review: null, healthScan: [], comparisons: [] });
   const [isZipping, setIsZipping] = useState(false);
   const [isDownloadingCitation, setIsDownloadingCitation] = useState(false);
@@ -499,6 +512,7 @@ export default function App() {
     orcidLookupRef.current = createOrcidLookupController();
   }
   const metadataFormRef = useRef(null);
+  const exportNoticeRef = useRef(null);
   const shouldFocusMetadataFormRef = useRef(false);
 
   useEffect(() => {
@@ -520,6 +534,18 @@ export default function App() {
     target.focus({ preventScroll: true });
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [activePage]);
+
+  useEffect(() => {
+    if (exportNotice.kind !== 'validation') {
+      return;
+    }
+
+    const target = exportNoticeRef.current;
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start' });
+    }
+  }, [exportNotice]);
 
   function toggleTheme() {
     setTheme((current) => (current === 'light' ? 'dark' : 'light'));
@@ -677,10 +703,6 @@ export default function App() {
         : 'Some required values are missing or invalid. Review the highlighted fields below.',
       details: details.length > 0 ? details : ['Review the highlighted fields below.'],
     });
-
-    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
   }
 
   function clearExportNotice() {
@@ -822,8 +844,46 @@ export default function App() {
     }));
     setForm((current) => ({
       ...current,
-      authors: current.authors.map((author, i) => (i === index ? { ...author, [field]: value } : author)),
+      authors: current.authors.map((author, i) => {
+        if (i !== index) {
+          return author;
+        }
+        const next = { ...author, [field]: value };
+        // A renamed author may no longer be the imported GitHub user, so drop the stale login link.
+        if ((field === 'givenNames' || field === 'familyNames') && next.githubLogin) {
+          next.githubLogin = '';
+        }
+        return next;
+      }),
     }));
+  }
+
+  function toggleAuthorCandidate(candidate, checked) {
+    if (!checked) {
+      const index = findMatchingAuthorIndex(form.authors, candidate, authorCandidates);
+      if (index !== -1) {
+        removeAuthor(index);
+      }
+      return;
+    }
+
+    setForm((current) => {
+      if (findMatchingAuthorIndex(current.authors, candidate, authorCandidates) !== -1) {
+        return current;
+      }
+
+      const next = {
+        id: createAuthorId(),
+        givenNames: candidate.givenNames,
+        familyNames: candidate.familyNames,
+        orcid: candidate.orcid ?? '',
+        affiliation: candidate.affiliation ?? '',
+        githubLogin: candidate.login ?? '',
+      };
+      const [first] = current.authors;
+      const onlyBlank = current.authors.length === 1 && !first.givenNames && !first.familyNames && !first.orcid;
+      return { ...current, authors: onlyBlank ? [next] : [...current.authors, next] };
+    });
   }
 
   function addAuthor() {
@@ -985,15 +1045,17 @@ export default function App() {
 
     try {
       const result = await importGithubMetadata(repoUrl, {
-        contributorFallbackLimit: 5,
         authToken: githubToken.trim(),
+        ...(contributorLimit !== '' ? { contributorFallbackLimit: contributorLimit } : {}),
+        contributorSince,
+        contributorUntil,
       });
 
       if (importRequestIdRef.current !== requestId) {
         return;
       }
 
-      let nextForm = metadataToForm(result.metadata);
+      let nextForm = metadataToForm(result.metadata, result.authorCandidates);
       let nextSuggestions = {};
       let nextAffiliations = {};
       const importedMeaningfulMetadata = hasMeaningfulMetadataValues(nextForm);
@@ -1030,7 +1092,25 @@ export default function App() {
         setShowValidationErrors(false);
         clearExportNotice();
         setForm({ ...nextForm, authors: merged.authors });
-        setOrcidSuggestions(remapAuthorSuggestions(nextSuggestions, merged.keptIndexes, merged.indexMap));
+
+        setOrcidSuggestions(
+          remapAuthorSuggestions(
+            nextSuggestions,
+            merged.keptIndexes,
+            merged.indexMap,
+          ),
+        );
+
+        setAuthorCandidates(
+          Array.isArray(result.authorCandidates)
+            ? result.authorCandidates
+            : [],
+        );
+
+        setCandidateCutoff({
+          since: result.contributorSince ?? '',
+          until: result.contributorUntil ?? '',
+        });
       }
     } catch (error) {
       if (importRequestIdRef.current !== requestId) {
@@ -1446,7 +1526,7 @@ export default function App() {
         </section>
 
         {activePage === 'generator' && exportNotice.kind === 'validation' && (
-          <div className="export-notice export-notice-warning" role="alert" aria-live="polite">
+          <div ref={exportNoticeRef} className="export-notice export-notice-warning" role="alert" aria-live="polite" tabIndex={-1}>
             <strong>{exportNotice.message}</strong>
             {exportNotice.details.length > 0 && (
               <ul>
@@ -1489,6 +1569,14 @@ export default function App() {
                 autoComplete="off"
               />
             </label>
+            <ContributorImportOptions
+              limit={contributorLimit}
+              since={contributorSince}
+              until={contributorUntil}
+              onLimitChange={setContributorLimit}
+              onSinceChange={setContributorSince}
+              onUntilChange={setContributorUntil}
+            />
             <p className="import-note">
               Use a fine-grained token with public repository read access for higher API limits. This works even when the repository does not have a <strong>CITATION.cff</strong> file.
             </p>
@@ -1559,6 +1647,14 @@ export default function App() {
               autoComplete="off"
             />
           </label>
+          <ContributorImportOptions
+            limit={contributorLimit}
+            since={contributorSince}
+            until={contributorUntil}
+            onLimitChange={setContributorLimit}
+            onSinceChange={setContributorSince}
+            onUntilChange={setContributorUntil}
+          />
           <div className="actions">
             <button type="button" onClick={() => handleImportGithubMetadata()} disabled={importStatus.loading}>
               {importStatus.loading ? 'Importing…' : 'Import GitHub metadata'}
@@ -1738,6 +1834,13 @@ export default function App() {
 
         {activePage === 'generator' && (
           <>
+            <AuthorCandidates
+              candidates={authorCandidates}
+              authors={form.authors}
+              since={candidateCutoff.since}
+              until={candidateCutoff.until}
+              onToggle={toggleAuthorCandidate}
+            />
             <MetadataForm
               formRef={metadataFormRef}
               form={form}

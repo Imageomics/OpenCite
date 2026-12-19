@@ -12,8 +12,8 @@ import {
 import {
   dedupeAuthors,
   enrichAuthorsWithContributorData,
-  orderAuthorsByContributorRank,
 } from './githubImporterAuthors.js';
+import { findMatchingAuthorIndex } from './githubImporterAuthorCandidates.js';
 
 function addWarning(warnings, source, code, message) {
   warnings.push({ kind: 'warning', source, code, message });
@@ -37,6 +37,16 @@ function mapTypeOfWork(value) {
   return 'software';
 }
 
+// Authors from provenance files (CITATION.cff, .zenodo.json, package metadata), in source order.
+export function collectPrimaryAuthors({ citation, zenodo, packageMeta, supplementalCitationAuthors = [] }) {
+  return [
+    ...normalizeAuthors(Array.isArray(citation?.authors) ? citation.authors : []),
+    ...normalizeAuthors(Array.isArray(zenodo?.authors) ? zenodo.authors : []),
+    ...normalizeAuthors(Array.isArray(packageMeta?.authors) ? packageMeta.authors : []),
+    ...normalizeAuthors(Array.isArray(supplementalCitationAuthors) ? supplementalCitationAuthors : []),
+  ];
+}
+
 export function mergeMetadata({
   repo,
   release,
@@ -46,29 +56,36 @@ export function mergeMetadata({
   packageMeta,
   readme,
   contributors,
+  authorCandidates,
   contributorLookupAuthors,
   supplementalCitationAuthors = [],
 }) {
-  const primaryAuthors = [
-    ...normalizeAuthors(Array.isArray(citation?.authors) ? citation.authors : []),
-    ...normalizeAuthors(Array.isArray(zenodo?.authors) ? zenodo.authors : []),
-    ...normalizeAuthors(Array.isArray(packageMeta?.authors) ? packageMeta.authors : []),
-    ...normalizeAuthors(Array.isArray(supplementalCitationAuthors) ? supplementalCitationAuthors : []),
-  ];
+  const primaryAuthors = collectPrimaryAuthors({ citation, zenodo, packageMeta, supplementalCitationAuthors });
   const authors = [
     ...primaryAuthors,
-    ...normalizeAuthors(Array.isArray(contributors) ? contributors : []),
   ];
+  const candidatePool = Array.isArray(authorCandidates) ? authorCandidates : contributors;
+  for (const contributor of normalizeAuthors(Array.isArray(contributors) ? contributors : [])) {
+    const existingIndex = findMatchingAuthorIndex(authors, contributor, candidatePool);
+    if (existingIndex === -1) {
+      authors.push(contributor);
+    } else {
+      authors[existingIndex] = {
+        ...authors[existingIndex],
+        orcid: authors[existingIndex].orcid || contributor.orcid,
+        affiliation: authors[existingIndex].affiliation || contributor.affiliation,
+      };
+    }
+  }
   const keywords = normalizeKeywords(firstNonEmpty(citation?.keywords, zenodo?.keywords, packageMeta?.keywords, repo?.topics));
   const references = normalizeReferences(firstNonEmpty(zenodo?.references, citation?.references));
   const grants = normalizeGrants(firstNonEmpty(zenodo?.grants));
   const enrichedAuthors = enrichAuthorsWithContributorData(authors, contributorLookupAuthors);
   const dedupedAuthors = dedupeAuthors(enrichedAuthors);
-  const orderedAuthors = orderAuthorsByContributorRank(dedupedAuthors, contributorLookupAuthors);
 
   return createMetadata({
     title: cleanString(firstNonEmpty(citation?.title, zenodo?.title, packageMeta?.title, repo?.name)),
-    authors: orderedAuthors,
+    authors: dedupedAuthors,
     keywords,
     license: cleanString(firstNonEmpty(citation?.license, zenodo?.license, packageMeta?.license, repo?.license?.spdx_id)),
     typeOfWork: mapTypeOfWork(firstNonEmpty(zenodo?.typeOfWork, citation?.typeOfWork, 'software')),
