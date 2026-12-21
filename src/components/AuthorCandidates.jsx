@@ -40,7 +40,7 @@ export function ContributorImportOptions({ limit, since, until, onLimitChange, o
   );
 }
 
-export function AuthorCandidates({ candidates, authors, since, until, onToggle }) {
+export function AuthorCandidates({ candidates, authors, since, until, onToggle, disabled = false }) {
   if (!Array.isArray(candidates) || candidates.length === 0) {
     return null;
   }
@@ -69,6 +69,9 @@ export function AuthorCandidates({ candidates, authors, since, until, onToggle }
                 <input
                   type="checkbox"
                   checked={checked}
+                  // Toggling adds/removes author rows, which would shift rows under
+                  // a pending ORCID lookup, so it is locked like Remove/reorder.
+                  disabled={disabled}
                   onChange={(event) => onToggle(candidate, event.target.checked)}
                 />
                 <span>

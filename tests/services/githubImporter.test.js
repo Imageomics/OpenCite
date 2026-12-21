@@ -1248,6 +1248,96 @@ test('importGithubMetadata preserves ORCIDs when contributors have no real profi
   }
 });
 
+test('contributor-names-unavailable counts only contributors still unnamed after commit history', async () => {
+  const originalFetch = globalThis.fetch;
+
+  globalThis.fetch = async (url) => {
+    const value = String(url);
+
+    if (value.endsWith('/repos/test-owner/test-repo')) {
+      return Response.json({
+        name: 'test-repo',
+        html_url: 'https://github.com/test-owner/test-repo',
+        default_branch: 'main',
+        topics: [],
+        license: { spdx_id: 'MIT' },
+        created_at: '2025-01-01T00:00:00Z',
+      });
+    }
+
+    if (value.endsWith('/repos/test-owner/test-repo/releases/latest')) {
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (value.endsWith('/repos/test-owner/test-repo/commits?per_page=100&sha=main')) {
+      return Response.json([
+        {
+          author: { login: 'hlapp', type: 'User' },
+          commit: {
+            author: { name: 'Hilmar Lapp', date: '2025-01-02T00:00:00Z' },
+            committer: { date: '2025-01-02T00:00:00Z' },
+            message: 'Implement feature',
+          },
+        },
+      ]);
+    }
+
+    if (value.endsWith('/repos/test-owner/test-repo/branches/main')) {
+      return Response.json({ name: 'main' });
+    }
+
+    if (value.includes('/repos/test-owner/test-repo/contents/')) {
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (value.includes('/repos/test-owner/test-repo/contributors?')) {
+      return Response.json([
+        { login: 'jane-doe-42', type: 'User' },
+        { login: 'hlapp', type: 'User' },
+        { login: 'johnbradley', type: 'User' },
+      ]);
+    }
+
+    if (value.endsWith('/users/jane-doe-42')) {
+      return Response.json({
+        login: 'jane-doe-42',
+        type: 'User',
+        name: '',
+        blog: 'https://orcid.org/0000-0002-1825-0097',
+        html_url: 'https://github.com/jane-doe-42',
+      });
+    }
+
+    if (value.endsWith('/users/hlapp') || value.endsWith('/users/johnbradley')) {
+      const login = value.split('/').at(-1);
+      return Response.json({ login, type: 'User', name: login === 'hlapp' ? '' : 'JohnBradley' });
+    }
+
+    if (value.endsWith('/users/jane-doe-42/social_accounts') || value.endsWith('/users/hlapp/social_accounts') || value.endsWith('/users/johnbradley/social_accounts')) {
+      return Response.json([]);
+    }
+
+    if (value === 'https://github.com/jane-doe-42') {
+      return new Response('<html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${value}`);
+  };
+
+  try {
+    const result = await importGithubMetadata('https://github.com/test-owner/test-repo', {
+      contributorFallbackLimit: 5,
+    });
+
+    assert.equal(result.errors.length, 0);
+    assert.ok(result.authorCandidates.some((candidate) => candidate.login === 'hlapp' && candidate.familyNames === 'Lapp'));
+    const namesWarning = result.warnings.find((warning) => warning.code === 'contributor-names-unavailable');
+    assert.match(namesWarning?.message ?? '', /names for 2 GitHub contributor/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('importGithubMetadata excludes AI bot co-authors and contributor accounts while keeping real people', async () => {
   const originalFetch = globalThis.fetch;
 

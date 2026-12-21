@@ -7,7 +7,6 @@ import { normalizeMetadata } from './metadata/normalizeMetadata.js';
 import { getDefaultReleaseTag } from './metadata/releaseTag.js';
 import { updateMetadataField } from './metadata/updateMetadataField.js';
 import { importCachedGithubMetadata } from './services/githubImportCache.js';
-import { importGithubMetadata } from './services/githubImporter.js';
 import { createOrcidLookupController } from './services/orcidSearch.js';
 import { APP_VERSION } from './services/appVersion.js';
 import { toCitationCff } from './services/citation.js';
@@ -1036,7 +1035,7 @@ export default function App() {
     const requestId = importRequestIdRef.current + 1;
     importRequestIdRef.current = requestId;
 
-    const importGithubMetadata = (url, options) => importCachedGithubMetadata(url, options, {
+    const importWithCache = (url, options) => importCachedGithubMetadata(url, options, {
       forceRefresh,
       confirmStale: (timestamp) => importRequestIdRef.current === requestId && window.confirm(
         `GitHub rate-limited this request. Use the cached import from ${new Date(timestamp).toLocaleString()}? It may be out of date.`,
@@ -1044,7 +1043,7 @@ export default function App() {
     });
 
     try {
-      const result = await importGithubMetadata(repoUrl, {
+      const result = await importWithCache(repoUrl, {
         authToken: githubToken.trim(),
         ...(contributorLimit !== '' ? { contributorFallbackLimit: contributorLimit } : {}),
         contributorSince,
@@ -1061,13 +1060,11 @@ export default function App() {
       const importedMeaningfulMetadata = hasMeaningfulMetadataValues(nextForm);
 
       if (result.errors.length === 0 && importedMeaningfulMetadata && orcidLookupRef.current.enabled) {
-        const generation = orcidLookupRef.current.generation;
+        // Returns the unchanged form with no suggestions if lookup is disabled mid-run.
         const resolved = await resolveOrcidSuggestionsForAuthors(nextForm);
-        if (orcidLookupRef.current.enabled && orcidLookupRef.current.generation === generation) {
-          nextForm = resolved.form;
-          nextSuggestions = resolved.suggestions;
-          nextAffiliations = resolved.affiliations;
-        }
+        nextForm = resolved.form;
+        nextSuggestions = resolved.suggestions;
+        nextAffiliations = resolved.affiliations;
       }
 
       if (importRequestIdRef.current !== requestId) {
@@ -1214,14 +1211,13 @@ export default function App() {
     }
   }
 
-  // Applies an author-list change, then merges rows that now share an ORCID.
-  // Updates are functional so suggestion/edit results that land between render
-  // and click are not overwritten; indexes are stable within a single event.
-  function commitAuthorMerge(merged, transformAuthors, resolutions) {
-    setForm((current) => ({
-      ...current,
-      authors: mergeAuthorsByOrcid(transformAuthors(current.authors), resolutions).authors,
-    }));
+  // Applies one merge result to the form, suggestions and touched fields so they
+  // all share the same index mapping. `merged` is computed from the rendered
+  // form.authors, which is current here: author edits are discrete events that
+  // React renders before the next click, and these actions are disabled while an
+  // import (the only async author update) is running.
+  function commitAuthorMerge(merged) {
+    setForm((current) => ({ ...current, authors: merged.authors }));
     if (!merged.mergedCount) {
       return;
     }
@@ -1237,7 +1233,7 @@ export default function App() {
       setAuthorMergeNotice('Authors sharing an ORCID have conflicting details; review them manually before merging.');
       return;
     }
-    commitAuthorMerge(merged, (authors) => authors, resolutions);
+    commitAuthorMerge(merged);
   }
 
   function applySuggestedOrcid(index, candidate) {
@@ -1251,8 +1247,8 @@ export default function App() {
       ...current,
       [index]: { loading: false, suggestions: [], error: '' },
     }));
-    const withOrcid = (authors) => authors.map((author, i) => (i === index ? { ...author, orcid: candidate.orcid } : author));
-    commitAuthorMerge(mergeAuthorsByOrcid(withOrcid(form.authors)), withOrcid);
+    const authors = form.authors.map((author, i) => (i === index ? { ...author, orcid: candidate.orcid } : author));
+    commitAuthorMerge(mergeAuthorsByOrcid(authors));
   }
 
   function handleDownloadCitation() {
@@ -1840,6 +1836,7 @@ export default function App() {
               since={candidateCutoff.since}
               until={candidateCutoff.until}
               onToggle={toggleAuthorCandidate}
+              disabled={orcidActionsDisabled}
             />
             <MetadataForm
               formRef={metadataFormRef}

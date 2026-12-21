@@ -754,6 +754,23 @@ export async function importGithubMetadata(repoUrl, options = {}) {
     autoCreditLimit: hasPrimaryAuthors ? 0 : contributorFallbackLimit,
     normalizeAuthor,
   });
+  // Warn only for contributors still unnamed after commit-history names are applied.
+  const namedCandidateLogins = new Set(authorCandidates
+    .filter((candidate) => candidate.login && (candidate.givenNames || candidate.familyNames))
+    .map((candidate) => candidate.login.toLowerCase()));
+  const unresolvedNameCount = contributorResult.candidates.filter(({ author, login }) => (
+    !(author?.givenNames || author?.familyNames) && !namedCandidateLogins.has(login.toLowerCase())
+  )).length;
+  if (unresolvedNameCount > 0) {
+    addWarning(
+      warnings,
+      'authors',
+      'contributor-names-unavailable',
+      `Could not determine names for ${unresolvedNameCount} GitHub contributor(s); review the author list and retry with a GitHub token if needed.`,
+      { owner, repo },
+    );
+  }
+
   const autoCreditedAuthors = normalizeAuthors(
     authorCandidates.filter((candidate) => candidate.autoSelected).map((candidate) => normalizeAuthor(candidate)),
   );

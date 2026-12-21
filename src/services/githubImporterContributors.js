@@ -404,21 +404,6 @@ export async function fetchContributorAuthors({
     );
   }
 
-  const unresolvedNameCount = profiles.filter((entry) => (
-    entry?.contributor?.login
-    && !(entry.profile?.name && cleanString(entry.profile.name).toLowerCase() !== cleanString(entry.contributor.login).toLowerCase())
-    && !entry.excludedAutomated
-  )).length;
-  if (unresolvedNameCount > 0) {
-    addWarning(
-      warnings,
-      'authors',
-      'contributor-names-unavailable',
-      `Could not determine names for ${unresolvedNameCount} GitHub contributor(s); review the author list and retry with a GitHub token if needed.`,
-      { owner, repo },
-    );
-  }
-
   const autoFilledOrcidCount = profiles.filter((entry) => entry?.autoFilledOrcid).length;
   if (autoFilledOrcidCount > 0) {
     addWarning(

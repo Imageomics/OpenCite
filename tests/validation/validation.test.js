@@ -139,3 +139,31 @@ test('validateMetadata accepts distinct authors', () => {
 
   assert.equal('authors' in errors, false);
 });
+
+test('validateMetadata flags the same ORCID written as a URL and as a bare ID', () => {
+  const form = createBaseForm();
+  form.authors.push({
+    givenNames: 'Janet',
+    familyNames: 'Doe',
+    orcid: '0000-0002-1825-0097',
+    affiliation: '',
+  });
+
+  const errors = validateMetadata(normalizeFormInput(form), typeOptions);
+
+  assert.match(String(errors.authors ?? ''), /Duplicate author entries found on rows 1, 2/);
+});
+
+test('validateMetadata blocks author rows that have an ORCID but no name', () => {
+  const form = createBaseForm();
+  form.authors.push({
+    givenNames: '',
+    familyNames: '',
+    orcid: '0000-0003-0846-2413',
+    affiliation: '',
+  });
+
+  const errors = validateMetadata(normalizeFormInput(form), typeOptions);
+
+  assert.match(String(errors.authors ?? ''), /Author row 2 has no name/);
+});
