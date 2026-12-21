@@ -46,35 +46,29 @@ version, license, authors, grants, and DOI/references when available.
 4. Validate metadata before export.
 5. Download generated metadata files (or ZIP export).
 
-ORCID suggestions display the name and public affiliations returned by ORCID
-to help distinguish people with similar names. Selecting a suggestion fills
-the ORCID field without changing the name or affiliation. If the affiliation
-is empty, you can optionally choose one or more public affiliations from the
-ORCID record; existing affiliations are never overwritten. Selected affiliations
-are joined with semicolons in the Zenodo affiliation field. For an author who
-already has an ORCID, use **Suggest affiliations** to look up that record.
-OpenCite ranks up to 1,000 name matches by affiliation before showing five
-suggestions. If more matches exist, it asks for manual review instead of
-automatically assigning an ORCID.
-If a possible duplicate author already has an ORCID, it is also offered for
-manual review, even when the other row has no affiliation or GitHub profile.
-Searches use the first given name so records with differing middle initials can
-appear as suggestions, including records that list the person under public
-other names. Short first names also search longer names with the same prefix
-(for example, Matt and Matthew); review these matches manually. The author form flags
-possible duplicates by name and merges entries with the same valid ORCID when
-their nonempty details agree. For conflicting details, choose which value to keep
-for each field before using **Merge authors with matching ORCIDs**.
-GitHub import still applies its existing author-matching rules before the form.
-Use **Enable ORCID lookup for imports and suggestions** to disable automatic
-and manual lookups. Turning it off cancels pending lookups but does not remove
-ORCIDs already entered.
-The generated `CITATION.cff` starts with a comment showing the OpenCite version,
-and the same version appears in the app footer. `.zenodo.json` is unchanged
-because JSON does not support comments.
+### ORCID Search and Affiliation
 
-Most users should use the deployed application. Local setup is primarily for
-contributors and development/testing workflows.
+ORCID suggestions display the name and public affiliations returned by the ORCID API to help distinguish people with similar names. Selecting a suggestion fills the ORCID field without changing the name or affiliation. 
+
+If an author affiliation is empty, you can optionally choose one or more public affiliations from the ORCID record; existing affiliations are never overwritten. Selected affiliations are joined with semicolons in the Zenodo affiliation field. 
+
+For an author who already has an ORCID, use **Suggest affiliations** to look up that record.
+
+#### How it Works
+
+OpenCite ranks up to 1,000 name matches by affiliation before showing five suggestions. If more matches exist, it asks for manual review instead of
+automatically assigning an ORCID. If a possible duplicate author already has an ORCID, it is also offered for manual review, even when the other row has no affiliation or GitHub profile.
+
+Searches use the first given name so records with differing middle initials can appear as suggestions, including records that list the person under public other names. Short first names also search longer names with the same prefix (for example, Matt and Matthew); review these matches manually. The author form flags possible duplicates by name and merges entries with the same valid ORCID when their nonempty details agree. For conflicting details, choose which value to keep for each field before using **Merge authors with matching ORCIDs**.
+
+GitHub import still applies its existing author-matching rules before the form. Use **Enable ORCID lookup for imports and suggestions** to disable automatic and manual lookups. Turning it off cancels pending lookups but does not remove
+ORCIDs already entered. 
+
+### Version Tracking
+
+The generated `CITATION.cff` starts with a comment showing the OpenCite version, and the same version appears in the app footer. `.zenodo.json` is unchanged because JSON does not support comments.
+
+Most users should use the deployed application. Local setup is primarily for contributors and development/testing workflows.
 
 ## Development Information
 
