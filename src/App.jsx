@@ -8,6 +8,7 @@ import { getDefaultReleaseTag } from './metadata/releaseTag.js';
 import { updateMetadataField } from './metadata/updateMetadataField.js';
 import { importCachedGithubMetadata } from './services/githubImportCache.js';
 import { createOrcidLookupController } from './services/orcidSearch.js';
+import { INCOMPLETE_ORCID_SEARCH, resolveOrcidSuggestionsForAuthors } from './services/orcidSuggestions.js';
 import { APP_VERSION } from './services/appVersion.js';
 import { toCitationCff } from './services/citation.js';
 import { validateCitationCffText } from './services/citationValidation.js';
@@ -16,7 +17,7 @@ import { validateZenodoJsonText } from './services/zenodoValidation.js';
 import { ZENODO_WORKFLOW_CONTENT, ZENODO_WORKFLOW_PATH } from './services/zenodoWorkflow.js';
 import { removeAuthorTouchedFields, reorderAuthorTouchedFields } from './utils/authorTouchedFields.js';
 import { hasMeaningfulMetadataValues, normalizeFormInput, validateMetadata } from './validation/validation.js';
-import { findPossibleAuthorDuplicates, mergeAuthorsByOrcid, remapAuthorSuggestions, remapAuthorTouchedFields } from './utils/authorDuplicates.js';
+import { mergeAuthorsByOrcid, remapAuthorSuggestions, remapAuthorTouchedFields } from './utils/authorDuplicates.js';
 import { normalizeOrcid } from './utils/orcid.js';
 
 const CITATION_FILENAME = 'CITATION.cff';
@@ -98,7 +99,6 @@ const PIPELINE_STEPS = [
 ];
 
 const WARNING_MESSAGE_MAX_LENGTH = 180;
-const INCOMPLETE_ORCID_SEARCH = 'Not all ORCID results could be checked. Refine the name and review suggestions manually.';
 
 function authorMergeNoticeText(mergedCount) {
   return mergedCount
@@ -946,76 +946,6 @@ export default function App() {
     });
   }
 
-  async function resolveOrcidSuggestionsForAuthors(nextForm) {
-    const lookup = orcidLookupRef.current;
-    const generation = lookup.generation;
-    const authors = Array.isArray(nextForm.authors) ? nextForm.authors : [];
-    const nextAuthors = [...authors];
-    const nextSuggestions = {};
-    const nextAffiliations = {};
-    const ambiguousAuthors = new Set(
-      findPossibleAuthorDuplicates(authors).flatMap(({ left, right }) => [left, right]),
-    );
-
-    for (let index = 0; index < authors.length; index += 1) {
-      if (!lookup.enabled || lookup.generation !== generation) {
-        return { form: nextForm, suggestions: {}, affiliations: {} };
-      }
-
-      const author = authors[index];
-      if (String(author?.orcid ?? '').trim()) {
-        continue;
-      }
-
-      if (!String(author?.givenNames ?? '').trim() || !String(author?.familyNames ?? '').trim()) {
-        continue;
-      }
-
-      try {
-        const { suggestions, preferred, incomplete } = await lookup.search(author);
-        if (!lookup.enabled || lookup.generation !== generation) {
-          return { form: nextForm, suggestions: {}, affiliations: {} };
-        }
-        if (preferred && !ambiguousAuthors.has(index)) {
-          nextAuthors[index] = {
-            ...nextAuthors[index],
-            orcid: preferred.orcid,
-          };
-          if (preferred.affiliations?.length) {
-            nextAffiliations[normalizeOrcid(preferred.orcid)] = preferred.affiliations;
-          }
-          continue;
-        }
-
-        if (suggestions.length > 0 || incomplete) {
-          nextSuggestions[index] = {
-            loading: false,
-            suggestions,
-            error: incomplete ? INCOMPLETE_ORCID_SEARCH : '',
-          };
-        }
-      } catch (error) {
-        if (!lookup.enabled || lookup.generation !== generation) {
-          return { form: nextForm, suggestions: {}, affiliations: {} };
-        }
-        nextSuggestions[index] = {
-          loading: false,
-          suggestions: [],
-          error: error instanceof Error ? error.message : 'ORCID search failed.',
-        };
-      }
-    }
-
-    return {
-      form: {
-        ...nextForm,
-        authors: nextAuthors,
-      },
-      suggestions: nextSuggestions,
-      affiliations: nextAffiliations,
-    };
-  }
-
   async function handleImportGithubMetadata(forceRefresh = false) {
     const repoUrl = githubUrl.trim();
 
@@ -1061,7 +991,7 @@ export default function App() {
 
       if (result.errors.length === 0 && importedMeaningfulMetadata && orcidLookupRef.current.enabled) {
         // Returns the unchanged form with no suggestions if lookup is disabled mid-run.
-        const resolved = await resolveOrcidSuggestionsForAuthors(nextForm);
+        const resolved = await resolveOrcidSuggestionsForAuthors(nextForm, orcidLookupRef.current);
         nextForm = resolved.form;
         nextSuggestions = resolved.suggestions;
         nextAffiliations = resolved.affiliations;

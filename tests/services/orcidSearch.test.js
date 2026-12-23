@@ -106,6 +106,39 @@ test('middle-name variants are discoverable but never automatically selected', a
   }
 });
 
+test('a different middle name prevents auto-selecting a two-given-name match', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      'num-found': 2,
+      'expanded-result': [
+        {
+          'orcid-id': '0000-0001-9107-0714',
+          'given-names': 'Mary Ann',
+          'family-names': 'Smith',
+        },
+        {
+          'orcid-id': '0000-0003-0583-8585',
+          'given-names': 'Mary Jane',
+          'family-names': 'Smith',
+        },
+      ],
+    }),
+  });
+  try {
+    const result = await searchOrcidCandidates({
+      givenNames: 'Mary Ann',
+      familyNames: 'Smith',
+    });
+
+    assert.equal(result.suggestions.length, 2);
+    assert.equal(result.preferred, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('a unique exact match is not blocked by non-exact prefix candidates', () => {
   const author = { givenNames: 'Sam', familyNames: 'Lee' };
   const exactMatch = { givenNames: 'Sam', familyNames: 'Lee', orcid: 'exact' };

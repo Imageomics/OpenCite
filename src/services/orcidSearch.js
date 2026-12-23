@@ -248,6 +248,7 @@ function rankCandidates(candidates, author) {
 
 export function pickPreferredOrcidCandidate(author, candidates) {
   const given = normalizeName(author?.givenNames);
+  const firstGiven = given.split(' ')[0];
   const family = normalizeName(author?.familyNames);
   const affiliation = String(author?.affiliation ?? '').trim();
   const exactNameMatches = candidates.filter((candidate) => {
@@ -255,7 +256,7 @@ export function pickPreferredOrcidCandidate(author, candidates) {
   });
 
   const ambiguousNameMatches = candidates.some((candidate) => (
-    !exactNameMatches.includes(candidate) && firstGivenAndFamilyMatch(given, family, candidate)
+    !exactNameMatches.includes(candidate) && firstGivenAndFamilyMatch(firstGiven, family, candidate)
   ));
   if (ambiguousNameMatches) {
     return null;
