@@ -60,8 +60,26 @@ OpenCite ranks up to 1,000 name matches by affiliation before showing five sugge
 
 Searches use the first given name so records with differing middle initials can appear as suggestions, including records that list the person under public other names. Short first names also search longer names with the same prefix (for example, Matt and Matthew); review these matches manually. The author form flags possible duplicates by name and merges entries with the same valid ORCID when their nonempty details agree. For conflicting details, choose which value to keep for each field before using **Merge authors with matching ORCIDs**.
 
-GitHub import still applies its existing author-matching rules before the form. Use **Enable ORCID lookup for imports and suggestions** to disable automatic and manual lookups. Turning it off cancels pending lookups but does not remove
-ORCIDs already entered. 
+GitHub import uses name matching to connect discovered contributors to metadata
+authors. Initials match a full name only when one side is written as initials:
+for example, `J. Smith` can match `John Smith`, but `Jane Smith` does not match
+`John Smith`.
+
+During import, OpenCite searches for ORCIDs for named authors who do not already
+have one. It fills an ORCID only for a safe exact-name match; a possible
+duplicate author, a middle-name variant, or a match found only through a public
+other name is left for manual review. If multiple exact-name records exist, a
+matching affiliation can disambiguate them. Manual **Suggest ORCID** searches
+show suggestions but do not assign an ORCID automatically.
+
+An ORCID linked to a GitHub social account may not be available from public
+profile data. OpenCite looks up GitHub social accounts when a GitHub token is
+provided; without one, it can only find ORCIDs exposed in the profile data it
+can access.
+
+Use **Enable ORCID lookup for imports and suggestions** to disable automatic
+and manual ORCID lookups. Turning it off cancels pending lookups but does not
+remove ORCIDs already entered.
 
 ### Version Tracking
 
@@ -147,9 +165,12 @@ does not store GitHub tokens; it is separated by repository, token, and import o
    citation/zenodo/package fields, and contributor enrichment) before loading
    the editable form.
 5. Imported author lists include contributor-based context and are deduplicated.
-   GitHub usernames are not substituted for unavailable contributor names;
-   review the import warnings and author list, and retry with a token if
-   GitHub rate limits prevent profile lookup.
+   GitHub usernames are not written into author name fields. Unnamed contributors
+   are identified by `@login` in the candidate panel and import notes. A
+   contributor with an ORCID but no name may also appear as an unnamed author
+   row; add a name or remove that row before exporting.
+   Review the import warnings and author list, and retry with a token if GitHub
+   rate limits prevent profile lookup.
 6. Review, adjust, and regenerate metadata files before release.
 
 ### Choosing which GitHub contributors to credit
@@ -189,6 +210,11 @@ OpenCite validates metadata at multiple stages:
 
 - Form-level validation before export.
 - Blocked exports focus the validation message so missing or invalid fields are easy to find.
+- Duplicate author rows block export. Duplicate ORCIDs are detected even when one
+  is written as an ORCID URL and the other as a bare ID. Duplicate names also
+  block export unless both rows have distinct valid ORCIDs.
+- An author row with an ORCID or affiliation but no name blocks export; add a
+  name or remove the row rather than silently losing it from generated files.
 - `CITATION.cff` and `.zenodo.json` content validation.
 - Comparison checks between repository/GitHub metadata and citation metadata.
 - Health checks that compare imported metadata with available repository/archive
@@ -208,6 +234,9 @@ OpenCite validates metadata at multiple stages:
 - Grant IDs must use `<funder-code>::<grant-number>`.
 - Publication date should be a real `YYYY-MM-DD` date.
 - ORCID values are validated when provided.
+- Author rows need a name to export; duplicate author names or ORCIDs are
+  rejected, except that distinct valid ORCIDs can identify different people
+  with the same name.
 - References are plain-text citations, one per line. They are exported to `.zenodo.json` only; Zenodo does not read `CITATION.cff` references.
 
 ## Semantic Versioning
