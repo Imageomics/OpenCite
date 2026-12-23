@@ -1,6 +1,8 @@
 import { givenNamesHavePrefix } from '../utils/authors.js';
 import { isValidOrcidFormat, normalizeOrcid, stripOrcidUrl } from '../utils/orcid.js';
 
+const ORCID_SEARCH_ROW_LIMIT = 100;
+
 function quoteQueryValue(value) {
   return `"${String(value ?? '').replace(/"/g, '\\"').trim()}"`;
 }
@@ -308,7 +310,7 @@ export async function searchOrcidCandidates(author, { signal } = {}) {
     return { suggestions: [], preferred: null, incomplete: false };
   }
 
-  const { results, total } = await fetchExpandedSearch(query, 1000, signal);
+  const { results, total } = await fetchExpandedSearch(query, ORCID_SEARCH_ROW_LIMIT, signal);
   let candidates = results.map((result) => normalizeCandidate(result)).filter(Boolean);
   const incomplete = results.length < total || candidates.length < results.length;
   let preferred = incomplete ? null : pickPreferredOrcidCandidate(author, candidates);
@@ -316,7 +318,7 @@ export async function searchOrcidCandidates(author, { signal } = {}) {
   if (incomplete) {
     const exactQuery = buildOrcidQueryForAuthor(author, false);
     if (exactQuery !== query) {
-      const exactResults = await fetchExpandedSearch(exactQuery, 1000, signal);
+      const exactResults = await fetchExpandedSearch(exactQuery, ORCID_SEARCH_ROW_LIMIT, signal);
       const exactCandidates = exactResults.results.map((result) => normalizeCandidate(result)).filter(Boolean);
       const exactIncomplete = exactResults.results.length < exactResults.total
         || exactCandidates.length < exactResults.results.length;

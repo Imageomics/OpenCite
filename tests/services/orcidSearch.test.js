@@ -386,7 +386,7 @@ test('finds and selects an affiliation match beyond the first 20 name results', 
       affiliation: 'Imageomics',
     });
 
-    assert.equal(requestedUrl.searchParams.get('rows'), '1000');
+    assert.equal(requestedUrl.searchParams.get('rows'), '100');
     assert.equal(result.suggestions.length, 5);
     assert.equal(result.suggestions[0].orcid, 'https://orcid.org/0000-0003-0583-8585');
     assert.equal(result.preferred?.orcid, 'https://orcid.org/0000-0003-0583-8585');
@@ -460,9 +460,12 @@ test('uses a complete exact-name search to auto-select when a prefix query excee
     'family-names': 'Smith',
   };
   const queries = [];
+  const requestedRows = [];
   globalThis.fetch = async (url) => {
-    const query = new URL(url).searchParams.get('q');
+    const requestUrl = new URL(url);
+    const query = requestUrl.searchParams.get('q');
     queries.push(query);
+    requestedRows.push(requestUrl.searchParams.get('rows'));
     if (query.includes('given-names:John*')) {
       return {
         ok: true,
@@ -486,6 +489,7 @@ test('uses a complete exact-name search to auto-select when a prefix query excee
     const result = await searchOrcidCandidates({ givenNames: 'John', familyNames: 'Smith' });
 
     assert.equal(queries.length, 2);
+    assert.deepEqual(requestedRows, ['100', '100']);
     assert.equal(result.incomplete, true);
     assert.equal(result.preferred?.orcid, 'https://orcid.org/0000-0003-0583-8585');
     // The candidate appears in both queries but is suggested once.

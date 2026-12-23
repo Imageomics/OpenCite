@@ -56,7 +56,7 @@ For an author who already has an ORCID, use **Suggest affiliations** to look up 
 
 #### How it Works
 
-OpenCite ranks up to 1,000 name matches by affiliation before showing five suggestions. If more matches exist, and no exact match is found, it asks for manual review instead of automatically assigning an ORCID. If a possible duplicate author already has an ORCID, it is also offered for manual review, even when the other row has no affiliation or GitHub profile.
+OpenCite ranks up to 100 name matches by affiliation before showing five suggestions. If more matches exist, the search is marked incomplete and requires manual review rather than relying on a truncated result set for automatic assignment. If a possible duplicate author already has an ORCID, it is also offered for manual review, even when the other row has no affiliation or GitHub profile.
 
 Searches use the first given name so records with differing middle initials can appear as suggestions, including records that list the person under public other names. Short first names also search longer names with the same prefix (for example, Matt and Matthew); review these matches manually. The author form flags possible duplicates by name and merges entries with the same valid ORCID when their nonempty details agree. For conflicting details, choose which value to keep for each field before using **Merge authors with matching ORCIDs**.
 
