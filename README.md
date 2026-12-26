@@ -164,6 +164,8 @@ does not store GitHub tokens; it is separated by repository, token, and import o
 4. Metadata is merged with precedence rules (release/repository provenance,
    citation/zenodo/package fields, and contributor enrichment) before loading
    the editable form.
+   For descriptions, citation, Zenodo, and package metadata take precedence,
+   followed by the GitHub About description and then README text.
 5. Imported author lists include contributor-based context and are deduplicated.
    GitHub usernames are not written into author name fields. Unnamed contributors
    are identified by `@login` in the candidate panel and import notes. A
