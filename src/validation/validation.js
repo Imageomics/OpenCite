@@ -1,6 +1,5 @@
 import { normalizeMetadata } from '../metadata/normalizeMetadata.js';
-import { isValidOrcidFormat } from '../utils/orcid.js';
-import { normalizeOrcid } from '../utils/orcid.js';
+import { isValidOrcidFormat, normalizeOrcid } from '../utils/orcid.js';
 
 function isValidIsoDate(value) {
   const text = String(value ?? '').trim();
@@ -97,6 +96,7 @@ export function validateMetadata(form, typeOptions) {
   const authorOrcidErrors = {};
   const grantPattern = /^[A-Za-z0-9.-]+::[A-Za-z0-9.-]+$/;
   const duplicateAuthorRows = new Set();
+  const seenAuthorNames = new Map();
 
   if (!form.title) {
     errors.title = 'Title is required';
@@ -128,13 +128,13 @@ export function validateMetadata(form, typeOptions) {
 
   const authors = Array.isArray(form.authors) ? form.authors : [];
   const seenOrcidRows = new Map();
-  const seenNameRows = new Map();
+  const namelessAuthorRows = [];
 
   authors.forEach((author, index) => {
-    const orcidKey = String(author?.orcid ?? '').trim().toLowerCase();
-    const givenName = String(author?.givenNames ?? '').trim().toLowerCase();
-    const familyName = String(author?.familyNames ?? '').trim().toLowerCase();
-    const nameKey = givenName && familyName ? `${givenName}|${familyName}` : '';
+    // Compare normalized ORCIDs so a URL and a bare ID for the same person match.
+    const orcidKey = normalizeOrcid(author?.orcid ?? '').toLowerCase();
+    const givenNames = String(author?.givenNames ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const familyNames = String(author?.familyNames ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
     if (orcidKey) {
       const firstRow = seenOrcidRows.get(orcidKey);
@@ -146,13 +146,28 @@ export function validateMetadata(form, typeOptions) {
       }
     }
 
-    if (nameKey) {
-      const firstRow = seenNameRows.get(nameKey);
-      if (firstRow !== undefined) {
-        duplicateAuthorRows.add(firstRow + 1);
-        duplicateAuthorRows.add(index + 1);
+    // Export drops authors without a name, so rows holding only an ORCID or
+    // affiliation would silently disappear from both files.
+    if (!givenNames && !familyNames && (String(author?.orcid ?? '').trim() || String(author?.affiliation ?? '').trim())) {
+      namelessAuthorRows.push(index + 1);
+    }
+
+    if (givenNames && familyNames) {
+      const nameKey = `${givenNames}|${familyNames}`;
+      const firstIndex = seenAuthorNames.get(nameKey);
+      if (firstIndex !== undefined) {
+        const firstOrcid = normalizeOrcid(authors[firstIndex]?.orcid ?? '');
+        const currentOrcid = normalizeOrcid(author?.orcid ?? '');
+        const hasDistinctValidOrcids = Boolean(firstOrcid && currentOrcid)
+          && isValidOrcidFormat(firstOrcid)
+          && isValidOrcidFormat(currentOrcid)
+          && firstOrcid !== currentOrcid;
+        if (!hasDistinctValidOrcids) {
+          duplicateAuthorRows.add(firstIndex + 1);
+          duplicateAuthorRows.add(index + 1);
+        }
       } else {
-        seenNameRows.set(nameKey, index);
+        seenAuthorNames.set(nameKey, index);
       }
     }
 
@@ -160,6 +175,10 @@ export function validateMetadata(form, typeOptions) {
       authorOrcidErrors[index] = 'Invalid ORCID (must be a valid 16-digit ORCID, with final checksum that can be X).';
     }
   });
+
+  if (namelessAuthorRows.length > 0) {
+    errors.authors = `Author ${namelessAuthorRows.length === 1 ? 'row' : 'rows'} ${namelessAuthorRows.join(', ')} ${namelessAuthorRows.length === 1 ? 'has' : 'have'} no name and would be left out of the export. Add a name or remove the ${namelessAuthorRows.length === 1 ? 'row' : 'rows'}.`;
+  }
 
   if (duplicateAuthorRows.size > 0) {
     const rows = [...duplicateAuthorRows].sort((a, b) => a - b);

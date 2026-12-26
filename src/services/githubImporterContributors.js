@@ -364,15 +364,16 @@ export async function fetchContributorAuthors({
         };
       }
 
-      let profileOrcid = extractOrcidFromGithubProfile(profile, socialAccounts);
+      const profileOrcid = extractOrcidFromGithubProfile(profile, socialAccounts);
+      const hasDisplayName = profile?.name && cleanString(profile.name).toLowerCase() !== login.toLowerCase();
 
-      if (profile?.name && cleanString(profile.name).toLowerCase() !== login.toLowerCase()) {
+      if (hasDisplayName || profileOrcid) {
         return {
           contributor,
           profile,
           socialAccounts,
           author: normalizeAuthor({
-            name: profile.name,
+            name: hasDisplayName ? profile.name : '',
             affiliation: profile.company ?? '',
             orcid: profileOrcid,
           }),

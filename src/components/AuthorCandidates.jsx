@@ -40,7 +40,7 @@ export function ContributorImportOptions({ limit, since, until, onLimitChange, o
   );
 }
 
-export function AuthorCandidates({ candidates, authors, since, until, onToggle }) {
+export function AuthorCandidates({ candidates, authors, since, until, onToggle, disabled = false }) {
   if (!Array.isArray(candidates) || candidates.length === 0) {
     return null;
   }
@@ -61,13 +61,17 @@ export function AuthorCandidates({ candidates, authors, since, until, onToggle }
       <ul className="candidate-list">
         {candidates.map((candidate) => {
           const checked = isSelected(candidate);
-          const name = [candidate.givenNames, candidate.familyNames].filter(Boolean).join(' ');
+          const name = [candidate.givenNames, candidate.familyNames].filter(Boolean).join(' ')
+            || (candidate.login ? `@${candidate.login}` : candidate.orcid);
           return (
             <li key={candidate.id}>
               <label className="candidate-row">
                 <input
                   type="checkbox"
                   checked={checked}
+                  // Toggling adds/removes author rows, which would shift rows under
+                  // a pending ORCID lookup, so it is locked like Remove/reorder.
+                  disabled={disabled}
                   onChange={(event) => onToggle(candidate, event.target.checked)}
                 />
                 <span>

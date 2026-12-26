@@ -46,12 +46,46 @@ version, license, authors, grants, and DOI/references when available.
 4. Validate metadata before export.
 5. Download generated metadata files (or ZIP export).
 
-The generated `CITATION.cff` starts with a comment showing the OpenCite version,
-and the same version appears in the app footer. `.zenodo.json` is unchanged
-because JSON does not support comments.
+### ORCID Search and Affiliation
 
-Most users should use the deployed application. Local setup is primarily for
-contributors and development/testing workflows.
+ORCID suggestions display the name and public affiliations returned by the ORCID API to help distinguish people with similar names. Selecting a suggestion fills the ORCID field without changing the name or affiliation. 
+
+If an author affiliation is empty, you can optionally choose one or more public affiliations from the ORCID record; existing affiliations are never overwritten. Selected affiliations are joined with semicolons in the Zenodo affiliation field. 
+
+For an author who already has an ORCID, use **Suggest affiliations** to look up that record.
+
+#### How it Works
+
+OpenCite ranks up to 100 name matches by affiliation before showing five suggestions. If more matches exist, the search is marked incomplete and requires manual review rather than relying on a truncated result set for automatic assignment. If a possible duplicate author already has an ORCID, it is also offered for manual review, even when the other row has no affiliation or GitHub profile.
+
+Searches use the first given name so records with differing middle initials can appear as suggestions, including records that list the person under public other names. Short first names also search longer names with the same prefix (for example, Matt and Matthew); review these matches manually. The author form flags possible duplicates by name and merges entries with the same valid ORCID when their nonempty details agree. For conflicting details, choose which value to keep for each field before using **Merge authors with matching ORCIDs**.
+
+GitHub import uses name matching to connect discovered contributors to metadata
+authors. Initials match a full name only when one side is written as initials:
+for example, `J. Smith` can match `John Smith`, but `Jane Smith` does not match
+`John Smith`.
+
+During import, OpenCite searches for ORCIDs for named authors who do not already
+have one. It fills an ORCID only for a safe exact-name match; a possible
+duplicate author, a middle-name variant, or a match found only through a public
+other name is left for manual review. If multiple exact-name records exist, a
+matching affiliation can disambiguate them. Manual **Suggest ORCID** searches
+show suggestions but do not assign an ORCID automatically.
+
+An ORCID linked to a GitHub social account may not be available from public
+profile data. OpenCite looks up GitHub social accounts when a GitHub token is
+provided; without one, it can only find ORCIDs exposed in the profile data it
+can access.
+
+Use **Enable ORCID lookup for imports and suggestions** to disable automatic
+and manual ORCID lookups. Turning it off cancels pending lookups but does not
+remove ORCIDs already entered.
+
+### Version Tracking
+
+The generated `CITATION.cff` starts with a comment showing the OpenCite version, and the same version appears in the app footer. `.zenodo.json` is unchanged because JSON does not support comments.
+
+Most users should use the deployed application. Local setup is primarily for contributors and development/testing workflows.
 
 ## Development Information
 
@@ -108,6 +142,12 @@ that branch until the first workflow deployment succeeds.
 
 ## GitHub Import Workflow
 
+Successful GitHub imports are cached in the current browser tab for 10 minutes.
+Use **Refresh from GitHub** to bypass the fresh cache. If GitHub rate-limits a
+request, OpenCite can offer a cached import up to one hour old and warns that it
+may be outdated. The session cache can contain imported repository metadata but
+does not store GitHub tokens; it is separated by repository, token, and import options.
+
 1. Paste a GitHub repository URL into the import field.
 2. OpenCite automatically inspects known repository metadata files unless
    disabled by integration options.
@@ -127,6 +167,12 @@ that branch until the first workflow deployment succeeds.
    For descriptions, citation, Zenodo, and package metadata take precedence,
    followed by the GitHub About description and then README text.
 5. Imported author lists include contributor-based context and are deduplicated.
+   GitHub usernames are not written into author name fields. Unnamed contributors
+   are identified by `@login` in the candidate panel and import notes. A
+   contributor with an ORCID but no name may also appear as an unnamed author
+   row; add a name or remove that row before exporting.
+   Review the import warnings and author list, and retry with a token if GitHub
+   rate limits prevent profile lookup.
 6. Review, adjust, and regenerate metadata files before release.
 
 ### Choosing which GitHub contributors to credit
@@ -166,6 +212,11 @@ OpenCite validates metadata at multiple stages:
 
 - Form-level validation before export.
 - Blocked exports focus the validation message so missing or invalid fields are easy to find.
+- Duplicate author rows block export. Duplicate ORCIDs are detected even when one
+  is written as an ORCID URL and the other as a bare ID. Duplicate names also
+  block export unless both rows have distinct valid ORCIDs.
+- An author row with an ORCID or affiliation but no name blocks export; add a
+  name or remove the row rather than silently losing it from generated files.
 - `CITATION.cff` and `.zenodo.json` content validation.
 - Comparison checks between repository/GitHub metadata and citation metadata.
 - Health checks that compare imported metadata with available repository/archive
@@ -185,6 +236,9 @@ OpenCite validates metadata at multiple stages:
 - Grant IDs must use `<funder-code>::<grant-number>`.
 - Publication date should be a real `YYYY-MM-DD` date.
 - ORCID values are validated when provided.
+- Author rows need a name to export; duplicate author names or ORCIDs are
+  rejected, except that distinct valid ORCIDs can identify different people
+  with the same name.
 - References are plain-text citations, one per line. They are exported to `.zenodo.json` only; Zenodo does not read `CITATION.cff` references.
 
 ## Semantic Versioning
