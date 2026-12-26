@@ -17,6 +17,23 @@ import {
   validateImportedMetadataFiles,
 } from '../../src/services/githubImporter.js';
 import { stripWrappingQuotes } from '../../src/services/githubImporterUtils.js';
+import { mergeMetadata } from '../../src/services/githubImporterMerge.js';
+
+test('description falls back to GitHub About before README, preserving metadata precedence', () => {
+  const sources = {
+    citation: { abstract: 'Citation description' },
+    zenodo: { abstract: 'Zenodo description' },
+    packageMeta: { abstract: 'Package description' },
+    repo: { description: 'GitHub About description' },
+    readme: 'README description',
+  };
+  assert.equal(mergeMetadata(sources).abstract, 'Citation description');
+  assert.equal(mergeMetadata({ ...sources, citation: null }).abstract, 'Zenodo description');
+  assert.equal(mergeMetadata({ ...sources, citation: null, zenodo: null }).abstract, 'Package description');
+  assert.equal(mergeMetadata({ ...sources, citation: null, zenodo: null, packageMeta: null }).abstract, 'GitHub About description');
+  assert.equal(mergeMetadata({ ...sources, citation: null, zenodo: null, packageMeta: null, repo: { description: '  ' } }).abstract, 'README description');
+  assert.equal(mergeMetadata({ ...sources, citation: null, zenodo: null, packageMeta: null, repo: { description: null } }).abstract, 'README description');
+});
 
 function jsonResponse(data) {
   return {
